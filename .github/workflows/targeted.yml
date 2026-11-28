@@ -114,7 +114,7 @@ jobs:
           cache: true
       - name: Prepare replay dependencies and localization
         run: |
-          (cd packages/dsh_client && dart pub get --enforce-lockfile)
+          (cd packages/dsh_client && PUB_HOSTED_URL=https://pub.flutter-io.cn dart pub get --enforce-lockfile)
           (cd app && flutter pub get --enforce-lockfile && python3 tool/l10n_merge.py --no-gen && flutter gen-l10n)
       - name: Replay fifteen fixtures without a model service
         run: >-
