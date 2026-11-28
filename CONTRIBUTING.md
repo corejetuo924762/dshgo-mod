@@ -64,21 +64,21 @@ PR 上的 Flutter 测试按目录打包运行（`app/tool/bundle_tests.py`）：
 (cd packages/dsh_client && dart pub get && dart analyze && dart test)
 ```
 
-依赖按锁文件记录的来源解析：`--enforce-lockfile` 要求 `PUB_HOSTED_URL` 与锁文件一致（本仓库锁文件记的是 `https://pub.dev`），换镜像会整包解算失败。
+依赖按锁文件记录的来源解析：`--enforce-lockfile` 要求 `PUB_HOSTED_URL` 与该包的锁文件一致，换镜像会整包解算失败。各包并不统一：`app` 记 `https://pub.dev`，`packages/dsh_client` 与 `packages/dsh_tavern` 记 `https://pub.flutter-io.cn`，而 `packages/dartssh2` 仓库里没有锁文件，用常规 `dart pub get` 即可。漏掉这一步或在包上用了别的源，`dart analyze` 会报出海量 `uri_does_not_exist`，看起来像代码坏了。
 
 **配对链路目标测试：** 配对主机、入口探测、凭据兑换、主机模型与 SSH 保留的回归集中在 `packages/dsh_client/test/` 与 `app/test/remote/`：
 
 ```bash
 (cd packages/dsh_client && dart test test/pairing_session_test.dart test/remote_session_test.dart test/carrier_test.dart)
-(cd app && DSH_TEST_FONT_DIR=<字体目录> flutter test --no-pub --concurrency=2 \
+(cd app && flutter pub get && DSH_TEST_FONT_DIR="<字体目录>" flutter test --no-pub \
   test/remote/paired_link_test.dart test/remote/paired_pairing_test.dart \
-  test/remote/paired_host_store_test.dart test/remote/hosts_state_test.dart \
-  test/remote/paired_e2e_test.dart test/remote/ssh_link_test.dart \
-  test/remote/ssh_attach_form_test.dart test/remote/ssh_auth_abort_test.dart \
-  test/remote/ssh_key_decode_test.dart)
+  test/remote/paired_host_store_test.dart test/remote/paired_hosts_ui_test.dart \
+  test/remote/hosts_state_test.dart test/remote/paired_e2e_test.dart \
+  test/remote/ssh_link_test.dart test/remote/ssh_attach_form_test.dart \
+  test/remote/ssh_auth_abort_test.dart test/remote/ssh_key_decode_test.dart)
 ```
 
-App 的 widget 测试用真字体：`DSH_TEST_FONT_DIR` 指向含 `NotoSansCJK-Light.ttc`、`NotoSansCJK-Regular.ttc`、`NotoSansCJK-Bold.ttc` 的目录（缺省 `/usr/share/fonts/noto-cjk`）；字体缺失时测试在加载阶段直接失败，不会被当成业务断言失败。
+`DSH_TEST_FONT_DIR` 指向存放 Noto Sans CJK 三款字面（Light/Regular/Bold，`.ttc`）的目录，缺省 `/usr/share/fonts/noto-cjk`。它是必填项而非可选：`test/flutter_test_config.dart` 会对 `test/` 下所有测试调用 `app/test/support/test_fonts.dart` 的 `loadTestFonts()`，后者除这三款外还硬性要求 `assets/fonts/DshIcons.ttf`、`assets/fonts/JetBrainsMono-{Regular,Medium,Bold,Italic}.ttf` 与 Flutter SDK 的 `MaterialIcons-Regular.otf`，缺任一项就 `throw StateError`，整份测试文件在加载阶段失败，不会被误读成业务断言失败。字体清单以该文件为准，改字体时只改它。
 
 **插件 SDK：**
 
@@ -102,7 +102,7 @@ python3 app/tool/guide_sync.py
 python3 app/tool/guide_sync.py --check
 ```
 
-Windows 检出会把生成物换成 CRLF（`core.autocrlf`），`--check` 于是报 `out of date (manifest.json)`，而内容逐字相同。遇到这个报错先核对行尾再重新生成，不要把 CRLF 当成过时产物重新生成后提交。
+Windows 检出会把生成物换成 CRLF（`core.autocrlf`），`guide_sync.py --check` 用 `read_bytes() != data` 逐字节比较，换行不同即判为过时，于是报 `out of date (manifest.json)`——差异只在行尾。遇到这个报错先核对行尾再决定，不要把 CRLF 当成过时产物重新生成后提交。
 
 **插件教学技能：** 修改 `sdk/plugin-kit/skill/` 或 SDK 对应输入，再同步：
 

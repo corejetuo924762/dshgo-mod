@@ -64,21 +64,21 @@ On a PR the Flutter tests run as bundles, one per directory (`app/tool/bundle_te
 (cd packages/dsh_client && dart pub get && dart analyze && dart test)
 ```
 
-Dependencies resolve from the source recorded in the lock file: `--enforce-lockfile` requires `PUB_HOSTED_URL` to match it (this repository's lock files name `https://pub.dev`), and another mirror fails the whole resolution.
+Dependencies resolve from the source recorded in each lock file: `--enforce-lockfile` requires `PUB_HOSTED_URL` to match that package's own lock file, and another mirror fails the whole resolution. They are not uniform: `app` names `https://pub.dev`, `packages/dsh_client` and `packages/dsh_tavern` name `https://pub.flutter-io.cn`, and `packages/dartssh2` has no lock file in the repository, so a plain `dart pub get` is right there. Skip this or use the wrong source for a package and `dart analyze` reports a flood of `uri_does_not_exist`, which reads like broken code.
 
 **Paired-link regression tests:** coverage for the paired host, entry probing, ticket exchange, the host model and SSH retention lives in `packages/dsh_client/test/` and `app/test/remote/`:
 
 ```bash
 (cd packages/dsh_client && dart test test/pairing_session_test.dart test/remote_session_test.dart test/carrier_test.dart)
-(cd app && DSH_TEST_FONT_DIR=<font dir> flutter test --no-pub --concurrency=2 \
+(cd app && flutter pub get && DSH_TEST_FONT_DIR="<font dir>" flutter test --no-pub \
   test/remote/paired_link_test.dart test/remote/paired_pairing_test.dart \
-  test/remote/paired_host_store_test.dart test/remote/hosts_state_test.dart \
-  test/remote/paired_e2e_test.dart test/remote/ssh_link_test.dart \
-  test/remote/ssh_attach_form_test.dart test/remote/ssh_auth_abort_test.dart \
-  test/remote/ssh_key_decode_test.dart)
+  test/remote/paired_host_store_test.dart test/remote/paired_hosts_ui_test.dart \
+  test/remote/hosts_state_test.dart test/remote/paired_e2e_test.dart \
+  test/remote/ssh_link_test.dart test/remote/ssh_attach_form_test.dart \
+  test/remote/ssh_auth_abort_test.dart test/remote/ssh_key_decode_test.dart)
 ```
 
-App widget tests load real fonts: point `DSH_TEST_FONT_DIR` at a directory holding `NotoSansCJK-Light.ttc`, `NotoSansCJK-Regular.ttc` and `NotoSansCJK-Bold.ttc` (default `/usr/share/fonts/noto-cjk`). A missing font fails the file at load time instead of standing in for a behaviour assertion.
+`DSH_TEST_FONT_DIR` points at a directory holding the three Noto Sans CJK faces (Light, Regular, Bold, as `.ttc`); the default is `/usr/share/fonts/noto-cjk`. It is required, not optional: `test/flutter_test_config.dart` runs `loadTestFonts()` from `app/test/support/test_fonts.dart` for every test under `test/`, and that function also insists on `assets/fonts/DshIcons.ttf`, `assets/fonts/JetBrainsMono-{Regular,Medium,Bold,Italic}.ttf` and the Flutter SDK's `MaterialIcons-Regular.otf`. Any missing face throws `StateError`, so the whole file fails at load time and is never mistaken for a failed behaviour assertion. Treat that file as the font list; change it there and nowhere else.
 
 **Plugin SDK:**
 
@@ -102,7 +102,7 @@ python3 app/tool/guide_sync.py
 python3 app/tool/guide_sync.py --check
 ```
 
-A Windows checkout rewrites the generated files to CRLF (`core.autocrlf`), so `--check` reports `out of date (manifest.json)` even though the content is byte-identical. Compare line endings before regenerating, and do not commit a CRLF regeneration as if the old output were stale.
+A Windows checkout rewrites the generated files to CRLF (`core.autocrlf`), and `guide_sync.py --check` compares with `read_bytes() != data`, byte for byte, so a line-ending change alone reads as stale and reports `out of date (manifest.json)`. Check the line endings before deciding, and do not commit a CRLF regeneration as if the old output were stale.
 
 **Plugin authoring skill:** edit `sdk/plugin-kit/skill/` or the relevant SDK inputs, then synchronize:
 
