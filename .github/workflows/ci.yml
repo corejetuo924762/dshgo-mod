@@ -507,6 +507,16 @@ jobs:
       - *checkout
       - *java
       - *flutter
+      # The image ships toolchains this build never touches, and the release build plus
+      # its Gradle cache comes within a gigabyte of the runner's disk: one run died with
+      # "No space left on device" while Gradle was still linking. Give it the room.
+      - name: Free the disk the build does not need
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/ndk/2[0-7].* /opt/ghc /usr/local/.ghcup
+          sudo apt-get clean
+          df -h /
       # The runner image's NDK is not necessarily the one this app's Kotlin and native
       # sources are built against (tooling/setup-toolchain.sh sets up the same pieces
       # locally, emulator aside).
