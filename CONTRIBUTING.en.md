@@ -102,6 +102,8 @@ python3 app/tool/guide_sync.py
 python3 app/tool/guide_sync.py --check
 ```
 
+A Windows checkout rewrites the generated files to CRLF (`core.autocrlf`), so `--check` reports `out of date (manifest.json)` even though the content is byte-identical. Compare line endings before regenerating, and do not commit a CRLF regeneration as if the old output were stale.
+
 **Plugin authoring skill:** edit `sdk/plugin-kit/skill/` or the relevant SDK inputs, then synchronize:
 
 ```bash

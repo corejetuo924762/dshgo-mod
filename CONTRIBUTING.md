@@ -102,6 +102,8 @@ python3 app/tool/guide_sync.py
 python3 app/tool/guide_sync.py --check
 ```
 
+Windows 检出会把生成物换成 CRLF（`core.autocrlf`），`--check` 于是报 `out of date (manifest.json)`，而内容逐字相同。遇到这个报错先核对行尾再重新生成，不要把 CRLF 当成过时产物重新生成后提交。
+
 **插件教学技能：** 修改 `sdk/plugin-kit/skill/` 或 SDK 对应输入，再同步：
 
 ```bash
