@@ -151,7 +151,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # A shard is 11-17 minutes when it has the pool to itself, but GitHub hands
+    # out busy runners once the arm64 build is queued alongside it and the slow
+    # ones run past 25: the shard is killed mid-suite, not failed. Leave the room
+    # to finish rather than turn a slow runner into a red build.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
