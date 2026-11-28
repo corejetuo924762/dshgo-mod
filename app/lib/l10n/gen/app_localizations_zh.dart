@@ -18359,9 +18359,6 @@ class L10nZh extends L10n {
   String get remotePairFingerprintHint => '和电脑 Remote 插件上显示的指纹核对一致再继续。';
 
   @override
-  String get remotePairConfirm => '确认是这台电脑，开始配对';
-
-  @override
   String get remotePairNotThis => '不是这台，重新扫';
 
   @override
@@ -18433,9 +18430,6 @@ class L10nZh extends L10n {
   String get remotePairErrAccountConflict => '这台手机已经登录了另一个 Remote 账号，和这台电脑的账号不一致。原来的登录保持不变；要换绑请先在 Remote 里退出登录';
 
   @override
-  String get remotePairErrIdentity => '配对信息和这台电脑或这台手机对不上，已经停止。请在电脑上重新生成二维码';
-
-  @override
   String get remotePairErrHostLimit => '这个账号绑定的电脑已经到上限了';
 
   @override
@@ -18454,9 +18448,6 @@ class L10nZh extends L10n {
 
   @override
   String get remotePairDone => '完成';
-
-  @override
-  String get remotePairErrPinSave => '已经配对，但没能在手机上保存这台电脑的指纹。请在电脑上重新生成二维码，再扫一次';
 
   @override
   String get remotePairAddPairedComputer => '添加配对电脑';

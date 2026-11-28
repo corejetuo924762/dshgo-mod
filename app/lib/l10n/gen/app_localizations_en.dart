@@ -19377,9 +19377,6 @@ class L10nEn extends L10n {
       'Check that it matches the fingerprint in the Remote plugin on your computer before you continue.';
 
   @override
-  String get remotePairConfirm => 'It’s this computer, pair';
-
-  @override
   String get remotePairNotThis => 'Not this one, scan again';
 
   @override
@@ -19455,10 +19452,6 @@ class L10nEn extends L10n {
       'This phone is signed in to another Remote account than the computer’s. That sign-in is kept; to switch, sign out of Remote first.';
 
   @override
-  String get remotePairErrIdentity =>
-      'The pairing no longer matches this computer or this phone, so it stopped. Show a new pairing code on the computer.';
-
-  @override
   String get remotePairErrHostLimit => 'This account already has the maximum number of computers';
 
   @override
@@ -19477,10 +19470,6 @@ class L10nEn extends L10n {
 
   @override
   String get remotePairDone => 'Done';
-
-  @override
-  String get remotePairErrPinSave =>
-      'Paired, but this phone couldn’t store the computer’s fingerprint. Show a new pairing code on the computer and scan it again.';
 
   @override
   String get remotePairAddPairedComputer => 'Add a paired computer';

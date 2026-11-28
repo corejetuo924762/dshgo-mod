@@ -33714,12 +33714,6 @@ abstract class L10n {
   /// **'和电脑 Remote 插件上显示的指纹核对一致再继续。'**
   String get remotePairFingerprintHint;
 
-  /// No description provided for @remotePairConfirm.
-  ///
-  /// In zh, this message translates to:
-  /// **'确认是这台电脑，开始配对'**
-  String get remotePairConfirm;
-
   /// No description provided for @remotePairNotThis.
   ///
   /// In zh, this message translates to:
@@ -33846,12 +33840,6 @@ abstract class L10n {
   /// **'这台手机已经登录了另一个 Remote 账号，和这台电脑的账号不一致。原来的登录保持不变；要换绑请先在 Remote 里退出登录'**
   String get remotePairErrAccountConflict;
 
-  /// No description provided for @remotePairErrIdentity.
-  ///
-  /// In zh, this message translates to:
-  /// **'配对信息和这台电脑或这台手机对不上，已经停止。请在电脑上重新生成二维码'**
-  String get remotePairErrIdentity;
-
   /// No description provided for @remotePairErrHostLimit.
   ///
   /// In zh, this message translates to:
@@ -33887,12 +33875,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'完成'**
   String get remotePairDone;
-
-  /// No description provided for @remotePairErrPinSave.
-  ///
-  /// In zh, this message translates to:
-  /// **'已经配对，但没能在手机上保存这台电脑的指纹。请在电脑上重新生成二维码，再扫一次'**
-  String get remotePairErrPinSave;
 
   /// No description provided for @remotePairAddPairedComputer.
   ///
