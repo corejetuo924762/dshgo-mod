@@ -318,7 +318,7 @@ DshConnection      单个 Host 的物理连接：launch-token → cookie、Host 
 
 配对的电脑不需要账号或中继：`PairedHostLink`（`remote/paired/paired_link.dart`）用访问入口的
 配对码换一次网关票据（`dsh_remote_session` cookie，30 天），随后经 `DshHttpCarrier` 直连那台电脑的
-`dsh web`；票据拒绝时报告「需要重新配对」，不伪装成网络故障。配对记录与指纹存在
+`dsh web`；票据拒绝时报告「需要重新配对」，不伪装成网络故障。配对记录存在
 `remote/paired/paired_host_store.dart`，主机身份由入口地址派生（`pairedHostId`），改名不换主机。
 
 SSH 主机走 `remote/ssh/`：`SshHostLink` 建 SSH 连接、在远端启动或复用 `dsh web`，再经本地端口转发
