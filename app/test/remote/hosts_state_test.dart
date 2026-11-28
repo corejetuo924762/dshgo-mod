@@ -14,6 +14,7 @@ import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/paired_hosts_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +25,14 @@ import 'support/wait.dart';
 class _NoLocal extends LocalConnectionController {
   @override
   Future<HostConnection?> build() async => null;
+}
+
+/// The keystore-backed store, with its one-time purge failing: a keychain that
+/// cannot be reached at start. The purge is the only operation this test
+/// performs, so nothing below ever touches the platform.
+class _UnpurgeableStore extends SecureSecretStore {
+  @override
+  Future<void> purgeKeysWithPrefix(String prefix) async => throw PlatformException(code: 'secrets_unreadable');
 }
 
 /// Counts builds of the on-device engine connection: a paired host must not
@@ -45,10 +54,10 @@ void main() {
   late FakeSshServer server;
   late FakeConnector connector;
 
-  ProviderContainer container() {
+  ProviderContainer container({SecretStore? store}) {
     final c = ProviderContainer(
       overrides: [
-        secretStoreProvider.overrideWithValue(secrets),
+        secretStoreProvider.overrideWithValue(store ?? secrets),
         localConnectionProvider.overrideWith(_NoLocal.new),
         networkKicksProvider.overrideWithValue(const Stream.empty()),
         sshLinkFactoryProvider.overrideWithValue(
@@ -256,6 +265,28 @@ void main() {
       expect(c.read(hostsProvider).ssh, isEmpty);
       expect(secrets.values, isEmpty);
       expect(c.read(activeHostProvider), HostRef.local);
+    });
+
+    test('a failing relay-credential purge is recorded and the app still loads', () async {
+      final c = container(store: _UnpurgeableStore());
+
+      await loaded(c);
+
+      final state = c.read(hostsProvider);
+      expect(state.loaded, isTrue, reason: 'unreachable secure storage must not block the start');
+      expect(state.relaySecretsPurgeFailed, isTrue, reason: 'a failed delete is reported, not swallowed');
+      // The purge result describes that run, not the list: a later save keeps it.
+      await c.read(hostsProvider.notifier).saveSsh(sampleSsh);
+      expect(c.read(hostsProvider).relaySecretsPurgeFailed, isTrue);
+    });
+
+    test('a store with nothing to purge loads clean', () async {
+      final c = container();
+
+      await loaded(c);
+
+      expect(c.read(hostsProvider).loaded, isTrue);
+      expect(c.read(hostsProvider).relaySecretsPurgeFailed, isFalse);
     });
   });
 

@@ -52,6 +52,7 @@ class HostLinkError implements Exception {
     this.retryable = false,
     this.diagnosticCode,
     this.banRemaining,
+    this.httpStatus,
   });
 
   final HostLinkErrorKind kind;
@@ -72,6 +73,12 @@ class HostLinkError implements Exception {
   /// gateway asked this phone to wait. Structured (not parsed out of [message])
   /// so the UI can count down and refuse to dial until it lapses.
   final Duration? banRemaining;
+
+  /// Set on a [HostLinkDiagnosticCode.pairedGatewayRefused] failure: the status
+  /// the entry answered with. Structured for the same reason as
+  /// [banRemaining] — the sentence in [message] is written for a person, so the
+  /// UI reads the number here instead of digging it back out of text.
+  final int? httpStatus;
 
   @override
   String toString() => detail == null ? message : appL10n.remoteErrorDetail(message, detail!);

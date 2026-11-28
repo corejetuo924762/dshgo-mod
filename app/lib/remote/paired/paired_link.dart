@@ -230,6 +230,9 @@ class PairedHostLink implements HostLink {
           appL10n.pairedErrEntryRefused(statusCode),
           detail: message,
           diagnosticCode: HostLinkDiagnosticCode.pairedGatewayRefused,
+          // The status the entry answered with, kept structured so the page
+          // never has to read it back out of the sentence above.
+          httpStatus: statusCode,
         );
     }
     _checkOpen();

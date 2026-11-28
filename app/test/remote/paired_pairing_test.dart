@@ -199,6 +199,29 @@ void main() {
     expect(find.text('配对尝试次数过多，还需等待 42 秒'), findsOneWidget);
   });
 
+  testWidgets('a refused entry shows the status it answered with, from the structured field', (tester) async {
+    await pump(tester);
+    await submit(tester, 'http://192.168.1.5:3088?auth=ABCD2345', entry: '粘贴链接');
+
+    statuses.add(
+      const HostLinkStatus(
+        HostLinkPhase.failed,
+        step: HostLinkStep.connect,
+        error: HostLinkError(
+          HostLinkErrorKind.other,
+          // A sentence carrying no number at all: the status must come from
+          // httpStatus, never from reading this text back.
+          'the entry said no',
+          diagnosticCode: HostLinkDiagnosticCode.pairedGatewayRefused,
+          httpStatus: 503,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('入口拒绝了这次访问（503）：请确认地址与网络后重新配对'), findsOneWidget);
+  });
+
   testWidgets('a camera the system refuses hands over to the entries that need none', (tester) async {
     final original = MobileScannerPlatform.instance;
     MobileScannerPlatform.instance = _DeniedCamera();

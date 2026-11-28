@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -97,10 +98,17 @@ final secretStoreProvider = Provider<SecretStore>((ref) => SecureSecretStore());
 // ── Saved SSH hosts ──────────────────────────────────────────────────────────
 
 class HostsState {
-  const HostsState({this.ssh = const [], this.loaded = false});
+  const HostsState({this.ssh = const [], this.loaded = false, this.relaySecretsPurgeFailed = false});
 
   final List<SshHostConfig> ssh;
   final bool loaded;
+
+  /// The one-time removal of DSH Remote's stored credentials
+  /// (`dsh_remote.v1.*`) could not reach the secure store. The app keeps
+  /// running — nothing here needs those keys — but the leftovers stay on disk
+  /// and nothing else would ever remove them, so the failure is kept visible
+  /// instead of being swallowed.
+  final bool relaySecretsPurgeFailed;
 
   SshHostConfig? sshById(String id) {
     for (final h in ssh) {
@@ -139,28 +147,42 @@ class HostsController extends Notifier<HostsState> {
     } catch (_) {
       // No preferences backend (tests) or a corrupt entry: start empty.
     }
-    await _purgeRelaySecrets();
+    final purgeFailed = await _purgeRelaySecrets();
     // The purge awaits secure storage; a provider disposed meanwhile (tests
     // tearing down, a rebuild) must not have its state written.
     if (!ref.mounted) return;
-    state = HostsState(ssh: hosts, loaded: true);
+    state = HostsState(ssh: hosts, loaded: true, relaySecretsPurgeFailed: purgeFailed);
   }
 
   /// Drops the encrypted credentials DSH Remote kept (`dsh_remote.v1.*`): with
   /// the relay gone they can never be used again. SSH, forum and workshop keys
   /// in the same store are left untouched.
-  Future<void> _purgeRelaySecrets() async {
+  ///
+  /// Returns whether a real deletion failure happened. A store that is not
+  /// [SecureSecretStore] has nothing to purge, and the app must start even
+  /// when the keychain cannot be read — but a failed delete is reported (see
+  /// [HostsState.relaySecretsPurgeFailed]) rather than dropped on the floor.
+  Future<bool> _purgeRelaySecrets() async {
     final store = _secrets;
-    if (store is! SecureSecretStore) return;
+    if (store is! SecureSecretStore) return false;
     try {
       await store.purgeKeysWithPrefix('dsh_remote.v1.');
-    } catch (_) {
-      // No usable secure storage: nothing to purge.
+      return false;
+    } catch (error) {
+      // Only the fact of the failure: the store's own message never carries a
+      // key, and none is printed here either.
+      debugPrint('Remote: could not delete the orphaned DSH Remote credentials: ${error.runtimeType}');
+      return true;
     }
   }
 
   Future<bool> _persist(List<SshHostConfig> hosts) async {
-    state = HostsState(ssh: List.unmodifiable(hosts), loaded: true);
+    // The purge result describes the run, not the list: a save keeps it.
+    state = HostsState(
+      ssh: List.unmodifiable(hosts),
+      loaded: true,
+      relaySecretsPurgeFailed: state.relaySecretsPurgeFailed,
+    );
     try {
       final prefs = await SharedPreferences.getInstance();
       return await prefs.setString(prefsKey, jsonEncode([for (final h in hosts) h.toJson()]));

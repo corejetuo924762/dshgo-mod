@@ -153,14 +153,16 @@ class _PairedPairingPageState extends ConsumerState<PairedPairingPage> {
 
   /// One sentence a person can act on, per failure kind. The gateway's own
   /// message never reaches the page: it is not written for a person holding a
-  /// phone.
+  /// phone. The numbers it carries (the wait, the status the entry answered
+  /// with) come from the structured fields on [HostLinkError]; the sentence is
+  /// prose, so it is never read back for them.
   static String _sentence(HostLinkError error) => switch (error.diagnosticCode) {
     HostLinkDiagnosticCode.pairedTicketRejected => appL10n.remotePairErrCodeStale,
     HostLinkDiagnosticCode.pairedBanned => appL10n.pairedErrBanned(
-      error.banRemaining?.inSeconds ?? _firstNumber(error.message),
+      error.banRemaining?.inSeconds ?? error.httpStatus ?? 0,
     ),
     HostLinkDiagnosticCode.pairedComputerFailed => appL10n.pairedErrComputer,
-    HostLinkDiagnosticCode.pairedGatewayRefused => appL10n.pairedErrEntryRefused(_firstNumber(error.message)),
+    HostLinkDiagnosticCode.pairedGatewayRefused => appL10n.pairedErrEntryRefused(error.httpStatus ?? 0),
     HostLinkDiagnosticCode.pairedUnreachable => appL10n.remoteErrHostUnreachable,
     _ => switch (error.kind) {
       HostLinkErrorKind.authFailed => appL10n.remotePairErrCodeStale,
@@ -168,8 +170,6 @@ class _PairedPairingPageState extends ConsumerState<PairedPairingPage> {
       _ => appL10n.pairedErrComputer,
     },
   };
-
-  static int _firstNumber(String text) => int.tryParse(RegExp(r'\d+').firstMatch(text)?.group(0) ?? '') ?? 0;
 
   void _retry() {
     final code = _code.text.trim();
