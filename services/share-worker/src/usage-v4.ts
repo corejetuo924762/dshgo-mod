@@ -22,11 +22,16 @@ function vector(value: unknown, lengths: readonly number[]): number[] | undefine
   return value as number[];
 }
 
+// The position of each name is its mask bit (1 << index + 6), so this list must
+// match UsageOperation in app/lib/usage/usage_v4_ledger.dart exactly: a name the
+// app records in one slot and this list reads in another would be counted as the
+// wrong operation. The relay's two slots went with the relay, and the paired pair
+// took their place next to SSH rather than staying appended, so this list and the
+// app's enum are the same twenty-three names in the same order.
 const operations = ['runtime_direct', 'runtime_proot', 'runtime_other',
-  'ssh_initial', 'ssh_reconnect', 'relay_initial', 'relay_reconnect',
+  'ssh_initial', 'ssh_reconnect', 'paired_initial', 'paired_reconnect',
   'chat_turn_local', 'chat_turn_remote', 'chat_first_text_local', 'chat_first_text_remote', 'phone_task', 'update_download', 'update_install', 'call_connect', 'call_session', 'plugin_install',
-  'plugin_execute', 'onboarding_local', 'onboarding_remote', 'onboarding_tavern', 'crash', 'anr',
-  'paired_initial', 'paired_reconnect'] as const;
+  'plugin_execute', 'onboarding_local', 'onboarding_remote', 'onboarding_tavern', 'crash', 'anr'] as const;
 
 function tokenRows(value: unknown, source: string): Row[] | undefined {
   const token = object(value);
