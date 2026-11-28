@@ -485,10 +485,12 @@ DSH npm 前缀（runtime/locks）→ rtbuild 按 series 应用目标平台的补
 | 鸿蒙 ArkTS | `tooling/ohos/check-arkts.sh --sdk <OpenHarmony SDK> --hms-stubs`（严格 ArkTS 真编译，Linux 可跑） |
 | 鸿蒙全量门禁 | `bash tooling/ohos/run-gates.sh --config <inputs.json> --out <dir>`：运行时、虚拟进程、通道、Flutter、与 main 的 Android 对照；输入见 `gate-inputs.example.json` |
 | 鸿蒙真机 | Actions `ohos-aot-<sha>` → `check-arkts.sh --full …` → `tooling/ohos/device.sh install <hap>`（见 `app/ohos/README.md`） |
-| iOS | `python3 -B tooling/ios/test-channel-contract.py`；`iOS compile`/`iOS guest`/`iOS UI tour` CI；Xcode unsigned 编译和签名后的真机安装分别记录 |
+| iOS | `python3 -B tooling/ios/test-channel-contract.py`；`iOS guest` CI；Xcode unsigned 编译和签名后的真机安装分别记录。`iOS compile` 与 `iOS UI tour` 已手动停用（省 macOS runner 额度），需要时在 Actions 页重新启用 |
 
 CI：`.github/workflows/ci.yml` 按 paths-filter 在 PR 上跑改动涉及部分，push `main` 全量，看 `CI OK`；
-`ios-compile.yml`、`ios-guest.yml`、`ios-ui-tour.yml` 在相关路径改动时检查 iOS 编译、运行时与界面（含 `main`），
-不能代替签名和 iPhone 真机结果；`ohos-compile.yml` 在推到 `claude/harmonyos-ohos`、`ohos/**` 时于 macOS 编鸿蒙 Dart 产物（`ohos-aot-<sha>`）；
+`ios-guest.yml` 在相关路径改动时检查 iOS 运行时，不能代替签名和 iPhone 真机结果；
+`ios-compile.yml`、`ios-ui-tour.yml` 与 `ohos-compile.yml` 已手动停用：它们只在 `macos-26`/`macos-latest` 上跑，私有库按 macOS 倍率扣账户额度，一次 push 同时起三个会把额度烧穿。
+要恢复时在 Actions 页重新启用即可；`ci.yml` 已不再把 `ios-compile.yml` 当作可复用工作流调用，重启 `iOS compile` 只影响它自己的 push 触发；
+
 `pr-gate.yml` 关闭外部 PR；`goldens.yml` 手动渲染 golden。
 本机（手机）默认只做静态阅读/轻量检查，不跑全量测试/编译（`AGENTS.local.md`）。
