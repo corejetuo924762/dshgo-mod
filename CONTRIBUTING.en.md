@@ -27,7 +27,8 @@ For credential exposure, unauthorized access or actions, and other security issu
 Follow [README.en.md](README.en.md) to prepare the toolchain and runtime. Ordinary app development does not require the maintainer's signing key, beta-channel token or production deployment credentials.
 
 - Flutter/Dart: use the repository's Flutter version and the app's Dart SDK requirement.
-- Android: use JDK 17 and match the runtime ABI to the APK flavor.
+- Android: use JDK 17 and match the runtime ABI to the APK flavor. The project path must be pure ASCII: AGP fails hard on non-ASCII characters (`Your project path contains non-ASCII characters`), so build from an ASCII directory.
+- On Windows Kotlin incremental compilation stops on a cache write (`Could not close incremental caches in .../caches-jvm/jvm/kotlin`). Turn it off in the user-level `~/.gradle/gradle.properties` rather than the repository: `kotlin.incremental=false` and `kotlin.incremental.useClasspathSnapshot=false`.
 - Plugin SDK: use Node.js 22.19 or later. The SDK is used from `sdk/plugin-kit/` and is not published to npm.
 - HarmonyOS: the public OpenHarmony SDK (API 26) and JDK 17 compile the ArkTS on Linux; Actions builds the Dart code on macOS. See [app/ohos/README.md](app/ohos/README.md).
 
@@ -62,6 +63,22 @@ On a PR the Flutter tests run as bundles, one per directory (`app/tool/bundle_te
 ```bash
 (cd packages/dsh_client && dart pub get && dart analyze && dart test)
 ```
+
+Dependencies resolve from the source recorded in the lock file: `--enforce-lockfile` requires `PUB_HOSTED_URL` to match it (this repository's lock files name `https://pub.dev`), and another mirror fails the whole resolution.
+
+**Paired-link regression tests:** coverage for the paired host, entry probing, ticket exchange, the host model and SSH retention lives in `packages/dsh_client/test/` and `app/test/remote/`:
+
+```bash
+(cd packages/dsh_client && dart test test/pairing_session_test.dart test/remote_session_test.dart test/carrier_test.dart)
+(cd app && DSH_TEST_FONT_DIR=<font dir> flutter test --no-pub --concurrency=2 \
+  test/remote/paired_link_test.dart test/remote/paired_pairing_test.dart \
+  test/remote/paired_host_store_test.dart test/remote/hosts_state_test.dart \
+  test/remote/paired_e2e_test.dart test/remote/ssh_link_test.dart \
+  test/remote/ssh_attach_form_test.dart test/remote/ssh_auth_abort_test.dart \
+  test/remote/ssh_key_decode_test.dart)
+```
+
+App widget tests load real fonts: point `DSH_TEST_FONT_DIR` at a directory holding `NotoSansCJK-Light.ttc`, `NotoSansCJK-Regular.ttc` and `NotoSansCJK-Bold.ttc` (default `/usr/share/fonts/noto-cjk`). A missing font fails the file at load time instead of standing in for a behaviour assertion.
 
 **Plugin SDK:**
 

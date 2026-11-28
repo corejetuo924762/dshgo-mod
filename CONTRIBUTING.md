@@ -27,7 +27,8 @@
 按 [README](README.md) 完成工具链与运行时准备。普通 App 开发不需要维护者的签名密钥、内测通道令牌或生产部署凭据。
 
 - Flutter/Dart：使用仓库对应的 Flutter 版本和 App 的 Dart SDK 要求。
-- Android：JDK 17，运行时 ABI 与 APK flavor 匹配。
+- Android：JDK 17，运行时 ABI 与 APK flavor 匹配。项目路径必须是纯 ASCII：AGP 会硬拒绝含非 ASCII 字符的路径（`Your project path contains non-ASCII characters`），把源码放在 ASCII 目录下构建。
+- Windows 上 Kotlin 增量编译会因缓存写入失败中断（`Could not close incremental caches in .../caches-jvm/jvm/kotlin`），在用户级 `~/.gradle/gradle.properties` 关掉，不动仓库文件：`kotlin.incremental=false` 与 `kotlin.incremental.useClasspathSnapshot=false`。
 - 插件 SDK：Node.js 22.19 或更新版本。SDK 在 `sdk/plugin-kit/` 内使用，尚未发布到 npm。
 - 鸿蒙：OpenHarmony 公开 SDK（API 26）和 JDK 17 就能在 Linux 上编 ArkTS；Dart 产物由 Actions 在 macOS 上编。详见 [app/ohos/README.md](app/ohos/README.md)。
 
@@ -62,6 +63,22 @@ PR 上的 Flutter 测试按目录打包运行（`app/tool/bundle_tests.py`）：
 ```bash
 (cd packages/dsh_client && dart pub get && dart analyze && dart test)
 ```
+
+依赖按锁文件记录的来源解析：`--enforce-lockfile` 要求 `PUB_HOSTED_URL` 与锁文件一致（本仓库锁文件记的是 `https://pub.dev`），换镜像会整包解算失败。
+
+**配对链路目标测试：** 配对主机、入口探测、凭据兑换、主机模型与 SSH 保留的回归集中在 `packages/dsh_client/test/` 与 `app/test/remote/`：
+
+```bash
+(cd packages/dsh_client && dart test test/pairing_session_test.dart test/remote_session_test.dart test/carrier_test.dart)
+(cd app && DSH_TEST_FONT_DIR=<字体目录> flutter test --no-pub --concurrency=2 \
+  test/remote/paired_link_test.dart test/remote/paired_pairing_test.dart \
+  test/remote/paired_host_store_test.dart test/remote/hosts_state_test.dart \
+  test/remote/paired_e2e_test.dart test/remote/ssh_link_test.dart \
+  test/remote/ssh_attach_form_test.dart test/remote/ssh_auth_abort_test.dart \
+  test/remote/ssh_key_decode_test.dart)
+```
+
+App 的 widget 测试用真字体：`DSH_TEST_FONT_DIR` 指向含 `NotoSansCJK-Light.ttc`、`NotoSansCJK-Regular.ttc`、`NotoSansCJK-Bold.ttc` 的目录（缺省 `/usr/share/fonts/noto-cjk`）；字体缺失时测试在加载阶段直接失败，不会被当成业务断言失败。
 
 **插件 SDK：**
 
