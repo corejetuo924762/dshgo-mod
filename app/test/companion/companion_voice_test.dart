@@ -532,7 +532,7 @@ void main() {
       // A busy runner needs longer than twenty thirty-millisecond turns; wait on a
       // deadline so a slow machine is not read as a missing result.
       final doneBy = DateTime.now().add(const Duration(seconds: 10));
-      while (find.textContaining('已上传').evaluate().isNotEmpty && DateTime.now().isBefore(doneBy)) {
+      while (find.textContaining('已上传').evaluate().isEmpty && DateTime.now().isBefore(doneBy)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
@@ -691,7 +691,7 @@ void main() {
       // A busy runner needs longer than twenty thirty-millisecond turns; wait on a
       // deadline so a slow machine is not read as a missing result.
       final doneByFailure = DateTime.now().add(const Duration(seconds: 10));
-      while (find.textContaining('没成功').evaluate().isNotEmpty && DateTime.now().isBefore(doneByFailure)) {
+      while (find.textContaining('没成功').evaluate().isEmpty && DateTime.now().isBefore(doneByFailure)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
