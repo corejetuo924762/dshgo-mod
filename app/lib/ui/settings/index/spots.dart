@@ -1176,25 +1176,17 @@ abstract final class Spots {
     title: (l) => l.remoteAddSshHost,
     keywords: (l) => l.searchKwAddSshHost,
   );
+  static final addPairedComputer = SettingSpot(
+    'add-paired-computer',
+    page: SettingsPageId.remote,
+    title: (l) => l.remotePairAddPairedComputer,
+    keywords: (l) => l.searchKwAddPairedComputer,
+  );
   static final remoteAutoConnect = SettingSpot(
     'remote-auto-connect',
     page: SettingsPageId.remote,
     title: (l) => l.remoteAutoConnectOnStartup,
     keywords: (l) => l.searchKwRemoteAutoConnect,
-  );
-
-  static final remoteSessionBackup = SettingSpot(
-    'remote-session-backup',
-    page: SettingsPageId.remote,
-    title: (l) => l.backupTitle,
-    keywords: (l) => l.backupSearchKeywords,
-  );
-
-  static final remoteCompactHistory = SettingSpot(
-    'remote-compact-history',
-    page: SettingsPageId.remote,
-    title: (l) => l.remoteCompactHistory,
-    keywords: (l) => l.searchKwRemoteCompactHistory,
   );
 
   // 引擎参数 and its pages (drawn from the engine's schema).
@@ -1324,9 +1316,8 @@ final _rows = <SettingSpot>[
   Spots.engineReset,
   Spots.engineUninstall,
   Spots.addSshHost,
+  Spots.addPairedComputer,
   Spots.remoteAutoConnect,
-  Spots.remoteCompactHistory,
-  Spots.remoteSessionBackup,
   Spots.subagentDepth,
   Spots.parallelCalls,
   Spots.commandTimeout,

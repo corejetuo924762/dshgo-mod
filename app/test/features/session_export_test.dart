@@ -78,7 +78,7 @@ class _RealHttp extends HttpOverrides {}
 
 Future<T> _withRealHttp<T>(Future<T> Function() body) => HttpOverrides.runWithHttpOverrides(body, _RealHttp());
 
-final _relay = fakeHost(DshClient.withCarrier(_NoHttp()), kind: HostKind.relay, label: '家里的 Mac · 远程');
+final _relay = fakeHost(DshClient.withCarrier(_NoHttp()), kind: HostKind.paired, label: '家里的 Mac · 远程');
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -148,7 +148,7 @@ void main() {
     );
 
     test('errors read as sentences', () {
-      expect(sessionExportErrorText(const DshRemoteException('session-export/unsupported', 'x')), contains('中转'));
+      expect(sessionExportErrorText(const DshRemoteException('session-export/unsupported', 'x')), contains('暂不支持导出'));
       expect(sessionExportErrorText(const DshRemoteException('session-export/http-500', 'x')), '没能导出');
       expect(sessionExportErrorText(const DshTransportException('down')), '没能连上引擎');
     });

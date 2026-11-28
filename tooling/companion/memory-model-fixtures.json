@@ -60,7 +60,7 @@
     },
     {
       "path": "app/test/companion/companion_recall_room_test.dart",
-      "sha256": "2a2a8a20eb9ac58f3d4535340f6af13bbdfd259f1f0fe70bf8c4b88889ef146c"
+      "sha256": "f0b3dcc1384b868afc66b6dc7c08036f6798c5101784d0bea84a56ad2c3d3e03"
     },
     {
       "path": "app/test/companion/companion_signal_initiative_test.dart",
@@ -72,7 +72,7 @@
     },
     {
       "path": "app/test/companion/companion_stream_state_test.dart",
-      "sha256": "c528059d7022a797c6509467a601dd1bf6318f5eea341eeecfdc5d10daf67383"
+      "sha256": "da7412ea031ca6409a1b1b9aff80c52394f361185763a96d08ffa9e17233b1a7"
     },
     {
       "path": "app/test/companion/companion_test_settle.dart",
@@ -176,7 +176,7 @@
     },
     {
       "path": "packages/dsh_client/test/support/fake_dsh.dart",
-      "sha256": "d6f8509eb65feb2a94294f8947c2687b916e801ae041e04fac93584a2d9d223d"
+      "sha256": "e7f2b2cafd04b33966e986204a5ec38b854de593943bae313a59d5e1447f8c27"
     },
     {
       "path": "packages/dsh_client/test/support/old_memory_schema.dart",

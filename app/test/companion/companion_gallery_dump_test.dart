@@ -125,7 +125,10 @@ void main() {
           ),
         ),
       );
-      for (var i = 0; i < 100 && events == null; i++) {
+      // A busy runner takes longer than a second to build the stage; wait on a
+      // deadline instead of a try count so a slow machine is not read as a bug.
+      final stageBy = DateTime.now().add(const Duration(seconds: 10));
+      while (events == null && DateTime.now().isBefore(stageBy)) {
         await _settle(tester);
       }
       events!.onReady();

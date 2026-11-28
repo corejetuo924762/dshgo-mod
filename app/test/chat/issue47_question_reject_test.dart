@@ -96,7 +96,12 @@ void main() {
         await client.close();
       });
       client.events.add(const UserQuestionRequestedEvent(request));
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      // A busy runner delivers the event well after 60 ms; wait for the state the
+      // assertion is about instead of for a fixed slice of time.
+      final arrivalBy = DateTime.now().add(const Duration(seconds: 5));
+      while (container.read(chatProvider('s')).questions.isEmpty && DateTime.now().isBefore(arrivalBy)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       expect(container.read(chatProvider('s')).questions, hasLength(1));
       final ok = await container.read(chatProvider('s').notifier).rejectQuestion(request);
       await Future<void>.delayed(const Duration(milliseconds: 60));

@@ -350,7 +350,10 @@ void main() {
       await tester.scrollUntilVisible(find.text('试听'), 300, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('试听'));
-      for (var i = 0; i < 20 && !calls.any((c) => c.method == 'play'); i++) {
+      // A busy runner needs longer than twenty thirty-millisecond turns; wait on a
+      // deadline so a slow machine is not read as a missing result.
+      final doneBy = DateTime.now().add(const Duration(seconds: 10));
+      while (!calls.any((c) => c.method == 'play') && DateTime.now().isBefore(doneBy)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
@@ -526,7 +529,10 @@ void main() {
       expect(find.text('茉莉 · 女声'), findsNothing);
 
       await tester.tap(find.text('选一段录音'));
-      for (var i = 0; i < 20 && find.textContaining('已上传').evaluate().isEmpty; i++) {
+      // A busy runner needs longer than twenty thirty-millisecond turns; wait on a
+      // deadline so a slow machine is not read as a missing result.
+      final doneBy = DateTime.now().add(const Duration(seconds: 10));
+      while (find.textContaining('已上传').evaluate().isEmpty && DateTime.now().isBefore(doneBy)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
@@ -534,7 +540,10 @@ void main() {
       expect(File('${folder.path}/voice-sample.wav').existsSync(), isTrue);
 
       await tester.tap(find.text('试听'));
-      for (var i = 0; i < 20 && !calls.any((c) => c.method == 'play'); i++) {
+      // A busy runner needs longer than twenty thirty-millisecond turns; wait on a
+      // deadline so a slow machine is not read as a missing result.
+      final doneByPlay = DateTime.now().add(const Duration(seconds: 10));
+      while (!calls.any((c) => c.method == 'play') && DateTime.now().isBefore(doneByPlay)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
@@ -666,7 +675,10 @@ void main() {
       await tester.scrollUntilVisible(find.text('试听'), 300, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('试听'));
-      for (var i = 0; i < 20 && !calls.any((c) => c.method == 'play'); i++) {
+      // A busy runner needs longer than twenty thirty-millisecond turns; wait on a
+      // deadline so a slow machine is not read as a missing result.
+      final doneBy = DateTime.now().add(const Duration(seconds: 10));
+      while (!calls.any((c) => c.method == 'play') && DateTime.now().isBefore(doneBy)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
@@ -676,7 +688,10 @@ void main() {
 
       status = 401;
       await tester.tap(find.text('试听'));
-      for (var i = 0; i < 20 && find.textContaining('没成功').evaluate().isEmpty; i++) {
+      // A busy runner needs longer than twenty thirty-millisecond turns; wait on a
+      // deadline so a slow machine is not read as a missing result.
+      final doneByFailure = DateTime.now().add(const Duration(seconds: 10));
+      while (find.textContaining('没成功').evaluate().isEmpty && DateTime.now().isBefore(doneByFailure)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }

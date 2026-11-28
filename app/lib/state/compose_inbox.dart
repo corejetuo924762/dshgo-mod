@@ -201,10 +201,31 @@ final readyComposeProvider = Provider<ComposeRequest?>((ref) {
   return ref.watch(composeInboxProvider).firstOrNull;
 });
 
-/// The active host can stage attachments or publish into its workspace.
-/// Remote workspace uploads require a capability from the live connection.
-bool canStageFiles(HostConnection? connection, HostRef host) =>
-    connection?.client.supportsFileUpload ?? host.kind != HostKind.relay;
+/// The active host can stage attachments, and the live client alone answers:
+/// [DshClient.supportsFileUpload] says whether this host serves an upload the
+/// app can use (an HTTP host uploads whatever it supports; a tunnel that keeps
+/// `fileUploads/upload` off its allow-list does not). A connected host is
+/// therefore never judged by its kind.
+///
+/// Only while nothing is connected does the host kind still speak, because
+/// then there is no client to ask:
+///
+/// * 本机 stages for the on-device engine that is about to start — it always
+///   has, and that same engine serves the upload once it is up.
+/// * An SSH host stages too: its link reaches the same `dsh web` over the same
+///   HTTP carrier, so the capability that arrives with the connect is the one
+///   it was always known to have.
+/// * A paired computer waits. Its gateway may keep the upload endpoint off the
+///   allow-list of that one entry, and which it is only becomes known once the
+///   link is up.
+bool canStageFiles(HostConnection? connection, HostRef host) {
+  final client = connection?.client;
+  if (client != null) return client.supportsFileUpload;
+  return switch (host.kind) {
+    HostKind.local || HostKind.ssh => true,
+    HostKind.paired => false,
+  };
+}
 
 /// The composer after a fill.
 class MergedDraft {
