@@ -116,6 +116,9 @@ jobs:
         run: |
           (cd packages/dsh_client && PUB_HOSTED_URL=https://pub.flutter-io.cn dart pub get --enforce-lockfile)
           (cd app && flutter pub get --enforce-lockfile && python3 tool/l10n_merge.py --no-gen && flutter gen-l10n)
+      # No --engine-report: that flag reuses another job's XML, and this run has no
+      # such job. Without it the script launches the SDK and app suites itself, which
+      # is the same verdict from work this job does on its own.
       - name: Replay fifteen fixtures without a model service
         run: >-
           python3 tooling/companion/replay-memory.py
