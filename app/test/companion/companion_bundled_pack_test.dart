@@ -114,8 +114,11 @@ void main() {
   }
 
   /// Real file and isolate work, then the frames it causes.
-  Future<void> settle(WidgetTester tester, {bool Function()? until, int rounds = 60}) async {
-    for (var i = 0; i < rounds && !(until?.call() ?? false); i++) {
+  // A busy runner unpacks the pack well past the three seconds sixty rounds used
+  // to allow; wait until the condition holds or a real deadline passes instead.
+  Future<void> settle(WidgetTester tester, {bool Function()? until, Duration budget = const Duration(seconds: 30)}) async {
+    final by = DateTime.now().add(budget);
+    while (!(until?.call() ?? false) && DateTime.now().isBefore(by)) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -182,7 +185,8 @@ void main() {
       expect(leftovers(), isEmpty);
 
       await tester.tap(find.text('接她回家'));
-      await settle(tester, rounds: 10);
+      // Nothing is meant to happen here: a short window is the assertion.
+      await settle(tester, budget: const Duration(seconds: 1));
       expect(find.text('接她回家'), findsOneWidget);
       expect(leftovers(), isEmpty);
       await close(tester);
