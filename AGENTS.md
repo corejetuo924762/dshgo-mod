@@ -124,6 +124,12 @@ CI（`.github/workflows/ci.yml`）在 PR 上跑通用检查和改动涉及的部
 - 代码审查：走 `.agents/skills/review`（证据优先，只报本次改动引入的实质问题）。
 - 缺陷报告：`.agents/skills/bug`；安全审计：`.agents/skills/vuln-check`；大范围审计：`.agents/skills/audit`。
 
+## Agent 配置
+
+- 票与规格在 GitHub Issues（`corejetuo924762/dshgo-mod`），后端由 `docs/agents/workspace.yaml` 钉死。约定见 `docs/agents/issue-tracker.md`。
+- 分类标签的角色字符串见 `docs/agents/triage-labels.md`，颜色见 `docs/agents/label-colors.yaml`。
+- 领域文档是单上下文：根目录一份 `GLOSSARY.md` 加 `docs/adr/`，两者按需创建。约定见 `docs/agents/domain.md`。
+
 ## 编辑本文件
 
 `CLAUDE.md` 是指向 `AGENTS.md` 的符号链接；编辑真身。每条规则保持自包含，细节链接到权威文档。
