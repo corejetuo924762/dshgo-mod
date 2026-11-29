@@ -92,7 +92,9 @@ jobs:
           echo "installing NDK $version"
           android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$android_home"
-          yes | "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" >/dev/null
+          # sdkmanager takes --install without a prompt here; piping yes into it
+          # makes bash -e fail on the broken pipe once sdkmanager stops reading.
+          "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" >/dev/null
           grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties"
           echo "NDK $version ready"
       - name: Build the APK
