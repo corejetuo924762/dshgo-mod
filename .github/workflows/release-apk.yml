@@ -84,7 +84,9 @@ jobs:
           # Unpack under the work directory, not inside RUNNER_TEMP: moving a tree
           # onto a path inside itself is "Device or resource busy".
           ndk=$GITHUB_WORKSPACE/.ndk/$version
-          if ! grep -q "Pkg.Revision=$version" "$ndk/source.properties" 2>/dev/null; then
+          # source.properties writes "Pkg.Revision = 28.2.13676358", spaces around the
+          # equals; build.py splits on "=" so it does not care, a plain grep does.
+          if ! grep -qE "^Pkg\.Revision[[:space:]]*=[[:space:]]*$version$" "$ndk/source.properties" 2>/dev/null; then
             echo "fetching $url"
             mkdir -p "$GITHUB_WORKSPACE/.ndk"
             curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$GITHUB_WORKSPACE/.ndk/ndk.zip" "$url"
@@ -98,7 +100,7 @@ jobs:
             rm -f "$GITHUB_WORKSPACE/.ndk/ndk.zip"
           fi
           echo "checking $ndk"
-          grep -q "Pkg.Revision=$version" "$ndk/source.properties" || { echo "::error::no Pkg.Revision in $ndk/source.properties"; cat "$ndk/source.properties" 2>/dev/null | head -12; exit 1; }
+          grep -qE "^Pkg\.Revision[[:space:]]*=[[:space:]]*$version$" "$ndk/source.properties" || { echo "::error::no Pkg.Revision $version in $ndk/source.properties"; head -12 "$ndk/source.properties" 2>/dev/null; exit 1; }
           test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" || { echo "::error::clang missing"; ls "$ndk" | head -12; exit 1; }
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "ndk ready: $ndk"
