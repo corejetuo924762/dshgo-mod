@@ -1,5 +1,8 @@
 name: NDK probe
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/release-apk-workflow]
 permissions:
   contents: read
 jobs:
