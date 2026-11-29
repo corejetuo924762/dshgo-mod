@@ -92,14 +92,17 @@ jobs:
           echo "installing NDK $version"
           android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$android_home"
+          echo "--- disk before ---"; df -h / /usr/local/lib/android || true
           # sdkmanager takes --install without a prompt here; piping yes into it
           # makes bash -e fail on the broken pipe once sdkmanager stops reading.
           # Its output stays on screen: a silent failure here cost a run already.
           if ! "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"; then
             echo "::error::sdkmanager could not install NDK $version"
-            df -h / || true
+            echo "--- disk after the failure ---"; df -h / /usr/local/lib/android || true
+            ls -la "$android_home/ndk" || true
             exit 1
           fi
+          echo "--- disk after ---"; df -h / || true
           grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties"
           echo "NDK $version ready"
       - name: Build the APK
