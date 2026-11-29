@@ -82,13 +82,6 @@ jobs:
             /opt/ghc /usr/local/.ghcup
           sudo apt-get clean
           df -h /
-      - name: Install Flutter's default NDK
-        run: |
-          extension=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
-          version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-          android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-          test -n "$android_home"
-          test -d "$android_home/ndk/$version" || "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
       - name: Dependencies and local.properties
         working-directory: app
         run: |
@@ -96,6 +89,19 @@ jobs:
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" "$FLUTTER_ROOT" > android/local.properties
           sed -i 's|mirrors\.cloud\.tencent\.com/gradle/|services.gradle.org/distributions/|' \
             android/gradle/wrapper/gradle-wrapper.properties
+      # After the disk trim on purpose: installed first, its files would be the ones
+      # the trim runs into, and runtime/tawcroot/build.py wants Flutter's exact
+      # Pkg.Revision (source.json pins it; a partial NDK fails the tawcroot build,
+      # which tooling/build-apk.sh treats as fatal in release mode).
+      - name: Install the NDK this build and tawcroot need
+        run: |
+          extension=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
+          version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          test -n "$android_home"
+          echo "NDK $version for $android_home"
+          test -d "$android_home/ndk/$version" || "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+          grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties"
       - name: Build the APK
         env:
           VERSION_NAME: ${{ inputs.version_name }}
