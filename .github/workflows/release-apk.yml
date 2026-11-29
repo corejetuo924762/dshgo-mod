@@ -71,12 +71,15 @@ jobs:
           distribution: temurin
           java-version: '17'
       # The release build plus its Gradle cache comes within a gigabyte of the
-      # runner's disk; the same trim the compile check does.
+      # runner's disk. Unlike the compile check this build also compiles
+      # libtawcroot.so against a specific NDK (runtime/tawcroot/build.py checks
+      # Pkg.Revision), so the NDKs stay: removing them fails the tawcroot build,
+      # which tooling/build-apk.sh treats as fatal in release mode.
       - name: Free the disk the build does not need
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/system-images \
-            /usr/local/lib/android/sdk/ndk/2[0-7].* /opt/ghc /usr/local/.ghcup
+            /opt/ghc /usr/local/.ghcup
           sudo apt-get clean
           df -h /
       - name: Install Flutter's default NDK
