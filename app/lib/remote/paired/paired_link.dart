@@ -106,6 +106,21 @@ class PairedHostLink implements HostLink {
   @override
   DshClient? get currentClient => _status.isConnected ? _client : null;
 
+  /// The entry's address, for the App's DSH Web page.
+  Uri get webBaseUri => entry.baseUri;
+
+  /// The ticket the App's WebView needs to get past the gateway, or null when
+  /// there is none to hand over.
+  ///
+  /// The gateway reads it from the `dsh_remote_session` cookie; a 30-day ticket
+  /// carries an expiry, so it cannot be handed over in the `?auth=` query the
+  /// way a device ticket can. The caller plants this as a cookie instead.
+  ///
+  /// Only a connected link has one: the attempt that connects is the one that
+  /// presented (or minted) the ticket, so the page waits for that rather than
+  /// guessing at a stored ticket the gateway may have already retired.
+  DshRemoteSession? get webSession => _status.isConnected ? _pairing?.session : null;
+
   void _emit(HostLinkStatus next) {
     if (_closed && next.phase != HostLinkPhase.idle) return;
     _status = next;

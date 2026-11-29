@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../remote/paired/paired_link.dart';
 import '../../remote/ssh/ssh_link.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
@@ -33,6 +34,22 @@ final class SshDshWeb extends DshWebAccess {
   final String hostName;
 }
 
+/// A paired computer: its own `dsh web`, straight through the pairing entry.
+///
+/// No forward stands in the way (unlike SSH), so the page is the entry's own
+/// address; [cookie] is the ticket the gateway wants before it lets the page
+/// reach `dsh web`, and [WebViewPage] plants it before the first load.
+final class PairedDshWeb extends DshWebAccess {
+  const PairedDshWeb(this.url, this.hostName, this.cookie);
+
+  final Uri url;
+  final String hostName;
+
+  /// The `dsh_remote_session` ticket, or null when the entry is open without
+  /// one (a LAN source the gateway lets straight through).
+  final String? cookie;
+}
+
 /// No web page for this host right now; [reason] says why.
 final class NoDshWeb extends DshWebAccess {
   const NoDshWeb(this.reason);
@@ -46,11 +63,15 @@ final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
     case HostKind.local:
       return const LocalDshWeb();
     case HostKind.paired:
-      // DSH Web over the paired link arrives with that link; nothing to
-      // open until it connects.
-      return NoDshWeb(
-        appL10n.webConnectHostFirst(ref.watch(hostNameProvider(host)) ?? appL10n.commonRemoteHost),
-      );
+      // The page is the computer's own `dsh web`, reachable as soon as the
+      // gateway takes the link's ticket; before that there is nothing to show.
+      ref.watch(hostLinkStatusProvider(host));
+      final pairedLink = ref.watch(hostLinkProvider(host));
+      final pairedName = ref.watch(hostNameProvider(host)) ?? appL10n.commonRemoteHost;
+      if (pairedLink is! PairedHostLink) {
+        return NoDshWeb(appL10n.webConnectHostFirst(pairedName));
+      }
+      return PairedDshWeb(pairedLink.webBaseUri, pairedName, pairedLink.webSession?.value);
     case HostKind.ssh:
       // Rebuild once the link connects (or reconnects to a new process).
       ref.watch(hostLinkStatusProvider(host));
@@ -109,6 +130,18 @@ void openDshWeb(BuildContext context, WidgetRef ref, {DshWebTarget target = cons
         dshWeb: true,
         phoneLayout: ref.read(settingsProvider).webPhoneLayout,
         openTarget: target,
+      );
+    case PairedDshWeb(:final url, :final hostName, :final cookie):
+      page = WebViewPage(
+        url: url,
+        title: context.l10n.webTitle,
+        subtitle: hostName,
+        externalDisabledReason: context.l10n.webSshAppOnly,
+        reloadAfterBackground: const Duration(seconds: 60),
+        dshWeb: true,
+        phoneLayout: ref.read(settingsProvider).webPhoneLayout,
+        openTarget: target,
+        gatewayCookie: cookie,
       );
     case NoDshWeb(:final reason):
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(reason)));

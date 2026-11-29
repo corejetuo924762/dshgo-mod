@@ -246,6 +246,29 @@ void main() {
     expect(gateway.requests, hasLength(1), reason: 'the probe only');
   });
 
+  test('the link hands the App\'s WebView the entry and the ticket it needs', () async {
+    gateway.handler = (request) {
+      if (request.uri.queryParameters.containsKey('auth')) return _mint(request);
+      // A gated entry: no cookie, no page.
+      request.response.statusCode =
+          request.headers.value(HttpHeaders.cookieHeader) == null ? 401 : 200;
+      return request.response.close();
+    };
+    final l = link(code: 'ABCD2345');
+    addTearDown(l.close);
+
+    // Nothing to plant before the gateway has minted anything.
+    expect(l.webSession, isNull);
+
+    await l.open();
+
+    expect(l.webBaseUri, gateway.entry.baseUri, reason: 'the page is the entry itself');
+    final ticket = l.webSession;
+    expect(ticket, isNotNull);
+    expect(ticket!.value, startsWith('v1.'), reason: 'the 30-day ticket, not a code');
+    expect(ticket.header, startsWith('dsh_remote_session='));
+  });
+
   test('a gated entry trades the code for a ticket and keeps it', () async {
     gateway.handler = (request) {
       if (request.uri.queryParameters.containsKey('auth')) return _mint(request);
