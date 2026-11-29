@@ -81,6 +81,20 @@ jobs:
       # against the NDK the runner already ships (runtime/tawcroot/source.json pins the
       # same 28.2.13676358 Flutter uses). Trimming first leaves that tree incomplete and
       # installing it again needs the room the runtime and Gradle are about to take.
+      # The runner ships NDK 27.3 and 29.0; this build needs the 28.2 Flutter
+      # declares, because runtime/tawcroot/source.json pins the same revision and
+      # build.py refuses anything else. No disk trim here on purpose: deleting the
+      # SDK tree is what left a partial NDK behind in the first place.
+      - name: Install the pinned NDK
+        run: |
+          extension=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
+          version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          echo "installing NDK $version"
+          android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          test -n "$android_home"
+          yes | "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" >/dev/null
+          grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties"
+          echo "NDK $version ready"
       - name: Build the APK
         env:
           VERSION_NAME: ${{ inputs.version_name }}
