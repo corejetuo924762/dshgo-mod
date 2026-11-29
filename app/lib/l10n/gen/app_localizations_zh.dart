@@ -17768,9 +17768,6 @@ class L10nZh extends L10n {
   String get remotePassword => '密码';
 
   @override
-  String get remoteConsole => '远程控制台';
-
-  @override
   String get remoteHostsIntro => '在手机上接着用电脑或服务器上的 DSH';
 
   @override
@@ -17784,12 +17781,6 @@ class L10nZh extends L10n {
 
   @override
   String get remoteSshDirect => '不经过第三方服务器';
-
-  @override
-  String get remoteWebConsole => '网页版远程控制台';
-
-  @override
-  String get remoteWebConsoleProvider => 'dsh.r2049.cn · 第三方页面';
 
   @override
   String remoteActiveHost(String name) {
