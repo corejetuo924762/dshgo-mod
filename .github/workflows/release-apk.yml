@@ -79,7 +79,13 @@ jobs:
           version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
           android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$android_home"
-          test -d "$android_home/ndk/$version" || "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+          # `test -d` is not enough: an interrupted sdkmanager leaves the directory
+          # without source.properties, and build.py reads Pkg.Revision from it.
+          if ! grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties" 2>/dev/null; then
+            rm -rf "$android_home/ndk/$version"
+            "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+          fi
+          grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties"
       - name: Dependencies and local.properties
         working-directory: app
         run: |
