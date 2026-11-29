@@ -94,7 +94,12 @@ jobs:
           test -n "$android_home"
           # sdkmanager takes --install without a prompt here; piping yes into it
           # makes bash -e fail on the broken pipe once sdkmanager stops reading.
-          "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" >/dev/null
+          # Its output stays on screen: a silent failure here cost a run already.
+          if ! "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"; then
+            echo "::error::sdkmanager could not install NDK $version"
+            df -h / || true
+            exit 1
+          fi
           grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties"
           echo "NDK $version ready"
       - name: Build the APK
