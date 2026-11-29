@@ -102,11 +102,11 @@ class WebViewPage extends StatefulWidget {
   /// the client's stored selection; null for none).
   final ValueChanged<String?>? onSession;
 
-  /// A `name=value` cookie to plant for [url]'s host before the first load, for
-  /// a gateway that authenticates the page with one (a paired computer's
+  /// A cookie to plant for [url]'s host before the first load, for a gateway
+  /// that authenticates the page with one (a paired computer's
   /// `dsh_remote_session`). Null leaves the cookie jar alone, as on 本机 and
   /// SSH, where the launch token rides in the URL instead.
-  final String? gatewayCookie;
+  final WebViewCookie? gatewayCookie;
 
   bool get _adapt => dshWeb && phoneLayout;
 
@@ -684,18 +684,13 @@ class _WebViewPageState extends State<WebViewPage> {
     // that loads the page, so a later plant would only show the login fence.
     final cookie = widget.gatewayCookie;
     if (cookie != null) {
-      final eq = cookie.indexOf('=');
-      if (eq > 0 && eq < cookie.length - 1) {
-        await WebViewCookieManager()
-            .setCookie(
-              WebViewCookie(
-                name: cookie.substring(0, eq),
-                value: cookie.substring(eq + 1),
-                domain: widget.url.host,
-              ),
-            )
-            .catchError((_) {});
-      }
+      // The caller names the cookie and hands over its value; the domain is the
+      // page's own host, which is the one the gateway will read it for.
+      await WebViewCookieManager()
+          .setCookie(
+            WebViewCookie(name: cookie.name, value: cookie.value, domain: widget.url.host),
+          )
+          .catchError((_) {});
     }
     await Future.wait(
       [

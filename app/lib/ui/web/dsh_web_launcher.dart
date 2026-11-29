@@ -1,5 +1,7 @@
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../l10n/l10n.dart';
 import '../../remote/paired/paired_link.dart';
@@ -47,7 +49,7 @@ final class PairedDshWeb extends DshWebAccess {
 
   /// The `dsh_remote_session` ticket, or null when the entry is open without
   /// one (a LAN source the gateway lets straight through).
-  final String? cookie;
+  final WebViewCookie? cookie;
 }
 
 /// No web page for this host right now; [reason] says why.
@@ -71,7 +73,14 @@ final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
       if (pairedLink is! PairedHostLink) {
         return NoDshWeb(appL10n.webConnectHostFirst(pairedName));
       }
-      return PairedDshWeb(pairedLink.webBaseUri, pairedName, pairedLink.webSession?.value);
+      final session = pairedLink.webSession;
+      return PairedDshWeb(
+        pairedLink.webBaseUri,
+        pairedName,
+        session == null
+            ? null
+            : WebViewCookie(name: DshRemoteSession.cookieName, value: session.value, domain: pairedLink.webBaseUri.host),
+      );
     case HostKind.ssh:
       // Rebuild once the link connects (or reconnects to a new process).
       ref.watch(hostLinkStatusProvider(host));
