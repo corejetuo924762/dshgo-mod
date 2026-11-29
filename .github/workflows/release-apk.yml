@@ -81,13 +81,16 @@ jobs:
           version=28.2.13676358
           url=https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
           sha1=a7b54a5de87fecd125a17d54f73c446199e72a64
-          ndk=$RUNNER_TEMP/ndk/$version
+          # Unpack under the work directory, not inside RUNNER_TEMP: moving a tree
+          # onto a path inside itself is "Device or resource busy".
+          ndk=$GITHUB_WORKSPACE/.ndk/$version
           if ! grep -q "Pkg.Revision=$version" "$ndk/source.properties" 2>/dev/null; then
-            rm -rf "$ndk" && mkdir -p "$ndk"
+            rm -rf "$ndk"
             curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/ndk.zip" "$url"
             echo "$sha1  $RUNNER_TEMP/ndk.zip" | sha1sum -c -
             unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP/ndk-unpack"
-            mv "$RUNNER_TEMP/ndk-unpack/android-ndk-r28c/." "$ndk/"
+            mkdir -p "$ndk"
+            cp -a "$RUNNER_TEMP/ndk-unpack/android-ndk-r28c/." "$ndk/"
             rm -rf "$RUNNER_TEMP/ndk-unpack" "$RUNNER_TEMP/ndk.zip"
           fi
           grep -q "Pkg.Revision=$version" "$ndk/source.properties"
