@@ -471,11 +471,12 @@ jobs:
       - working-directory: app/android
         run: gradle --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
 
-  # This job's time is the toolchain and the Gradle build, not the Dart compile: the
-  # runtime bundle and the companion pack are deliberately absent here, both of which
-  # tooling/build-apk.sh stops for (it is for APKs that go onto a phone).
+  # A compile check, not a shippable APK: the runtime bundle and the companion pack
+  # are deliberately absent, both of which tooling/build-apk.sh stops for. The APK
+  # this uploads proves the toolchain and Gradle chain build; it cannot install a
+  # working on-device engine. Release APKs come from the Release APK workflow.
   android-build:
-    name: Android arm64 build
+    name: Android compile check
     needs: changes
     if: needs.changes.outputs.android_build == 'true'
     runs-on: ubuntu-24.04

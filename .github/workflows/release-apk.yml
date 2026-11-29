@@ -1,0 +1,116 @@
+# Builds an installable arm64 APK: the bundled runtime first, then tooling/build-apk.sh,
+# which is the only entry that puts a runtime into the APK (app/android/app/build.gradle.kts
+# picks it up from runtime/out/arm64-v8a). The CI job "Android compile check" is not this:
+# it builds without a runtime on purpose and its APK cannot start the on-device engine.
+#
+#   gh workflow run release-apk.yml --ref main
+#
+# The licensed companion pack (app/assets/companion/whale-girl.zip) is not in the
+# repository and not on a runner, so this passes --no-companion: the APK carries the
+# on-device engine, pairing and DSH Web, but not 伙伴小屋. Putting that pack into a
+# build needs the owner's licensed copy and docs/release.md, not CI.
+name: Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Version name to stamp (X.Y.Z); empty takes app/pubspec.yaml
+        required: false
+        type: string
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/release-apk.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    # 45 for the runtime, the rest for Gradle and the Dart AOT compile.
+    timeout-minutes: 90
+    env:
+      DSH_MAVEN_MIRRORS: 0
+      # One pin for every workflow (ci.yml declares the same name).
+      FLUTTER_VERSION: 3.47.7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Downloads are verified by hash on every run, so a stale cache is harmless.
+      - name: Restore the runtime download cache
+        id: rtcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+      - name: Build the arm64 runtime
+        run: runtime/build-runtime.sh arm64-v8a
+      - name: Check the bundle
+        run: python3 -I tooling/check_runtime_bundle.py arm64
+      - name: Save the runtime download cache
+        if: steps.rtcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: ${{ steps.rtcache.outputs.cache-primary-key }}
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      # The release build plus its Gradle cache comes within a gigabyte of the
+      # runner's disk; the same trim the compile check does.
+      - name: Free the disk the build does not need
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/ndk/2[0-7].* /opt/ghc /usr/local/.ghcup
+          sudo apt-get clean
+          df -h /
+      - name: Install Flutter's default NDK
+        run: |
+          extension=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
+          version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          test -n "$android_home"
+          test -d "$android_home/ndk/$version" || "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+      - name: Dependencies and local.properties
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" "$FLUTTER_ROOT" > android/local.properties
+          sed -i 's|mirrors\.cloud\.tencent\.com/gradle/|services.gradle.org/distributions/|' \
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Build the APK
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          args=(--no-companion)
+          if [ -n "${VERSION_NAME:-}" ]; then args+=(--build-name "$VERSION_NAME"); fi
+          tooling/build-apk.sh "${args[@]}"
+      - name: Confirm the runtime rode along
+        run: |
+          apk=app/build/app/outputs/flutter-apk/app-arm64-release.apk
+          test -f "$apk"
+          unzip -l "$apk" | grep -q 'assets/runtime/manifest.json' \
+            || { echo "::error::the APK carries no runtime manifest; it cannot install the on-device engine"; exit 1; }
+          unzip -l "$apk" | grep -E 'assets/runtime/|lib/arm64-v8a/' | head -20
+          ls -l "$apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dsh-go-arm64-${{ github.sha }}
+          path: app/build/app/outputs/flutter-apk/app-arm64-release.apk
+          retention-days: 14
+          if-no-files-found: error
