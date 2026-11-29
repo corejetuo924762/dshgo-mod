@@ -85,16 +85,21 @@ jobs:
           # onto a path inside itself is "Device or resource busy".
           ndk=$GITHUB_WORKSPACE/.ndk/$version
           if ! grep -q "Pkg.Revision=$version" "$ndk/source.properties" 2>/dev/null; then
+            echo "fetching $url"
+            mkdir -p "$GITHUB_WORKSPACE/.ndk"
+            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$GITHUB_WORKSPACE/.ndk/ndk.zip" "$url"
+            echo "$sha1  $GITHUB_WORKSPACE/.ndk/ndk.zip" | sha1sum -c -
+            echo "unpacking"
+            unzip -q "$GITHUB_WORKSPACE/.ndk/ndk.zip" -d "$GITHUB_WORKSPACE/.ndk"
+            # The archive's root directory IS the NDK; rename it into place rather
+            # than copying 2 GB into a sibling.
             rm -rf "$ndk"
-            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/ndk.zip" "$url"
-            echo "$sha1  $RUNNER_TEMP/ndk.zip" | sha1sum -c -
-            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP/ndk-unpack"
-            mkdir -p "$ndk"
-            cp -a "$RUNNER_TEMP/ndk-unpack/android-ndk-r28c/." "$ndk/"
-            rm -rf "$RUNNER_TEMP/ndk-unpack" "$RUNNER_TEMP/ndk.zip"
+            mv "$GITHUB_WORKSPACE/.ndk/android-ndk-r28c" "$ndk"
+            rm -f "$GITHUB_WORKSPACE/.ndk/ndk.zip"
           fi
-          grep -q "Pkg.Revision=$version" "$ndk/source.properties"
-          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          echo "checking $ndk"
+          grep -q "Pkg.Revision=$version" "$ndk/source.properties" || { echo "::error::no Pkg.Revision in $ndk/source.properties"; cat "$ndk/source.properties" 2>/dev/null | head -12; exit 1; }
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" || { echo "::error::clang missing"; ls "$ndk" | head -12; exit 1; }
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "ndk ready: $ndk"
       - name: Dependencies and local.properties
