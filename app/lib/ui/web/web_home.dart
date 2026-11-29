@@ -117,9 +117,9 @@ class _WebHomeState extends ConsumerState<WebHome> {
   }
 
   Future<void> _open(WebOpenRequest request) async {
-    // Only 本机 and SSH hosts have a scripted DSH Web page; a paired computer
-    // has none, so a share falls back at once there.
-    final scripted = ref.read(activeHostProvider).kind != HostKind.paired;
+    // Every host with a DSH Web page takes a share; one without it (no page
+    // yet) falls back to the native composer below.
+    final scripted = ref.read(dshWebAccessProvider) is! NoDshWeb;
     if (scripted) await _link.open(request.target);
     final compose = request.compose;
     if (compose == null) return;
@@ -182,6 +182,21 @@ class _WebHomeState extends ConsumerState<WebHome> {
         root: true,
         link: _link,
         onSession: _onSession,
+      ),
+      PairedDshWeb(:final url, :final hostName, :final cookie) => WebViewPage(
+        key: ValueKey((url, phoneLayout, cookie)),
+        url: url,
+        title: context.l10n.webTitle,
+        subtitle: hostName,
+        externalDisabledReason: context.l10n.webSshAppOnly,
+        reloadAfterBackground: const Duration(seconds: 60),
+        dshWeb: true,
+        phoneLayout: phoneLayout,
+        leading: _handle,
+        root: true,
+        link: _link,
+        onSession: _onSession,
+        gatewayCookie: cookie,
       ),
       NoDshWeb(:final reason) => _NoWeb(reason: reason, handle: _handle),
     };

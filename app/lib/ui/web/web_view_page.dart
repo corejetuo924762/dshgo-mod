@@ -48,6 +48,7 @@ class WebViewPage extends StatefulWidget {
     this.root = false,
     this.link,
     this.onSession,
+    this.gatewayCookie,
   });
 
   final Uri url;
@@ -100,6 +101,12 @@ class WebViewPage extends StatefulWidget {
   /// With [dshWeb]: the conversation on screen, whenever it changes (from
   /// the client's stored selection; null for none).
   final ValueChanged<String?>? onSession;
+
+  /// A `name=value` cookie to plant for [url]'s host before the first load, for
+  /// a gateway that authenticates the page with one (a paired computer's
+  /// `dsh_remote_session`). Null leaves the cookie jar alone, as on 本机 and
+  /// SSH, where the launch token rides in the URL instead.
+  final String? gatewayCookie;
 
   bool get _adapt => dshWeb && phoneLayout;
 
@@ -673,6 +680,23 @@ class _WebViewPageState extends State<WebViewPage> {
   }
 
   Future<void> _setUp(WebViewController controller) async {
+    // Before the first load: the gateway reads this cookie on the very request
+    // that loads the page, so a later plant would only show the login fence.
+    final cookie = widget.gatewayCookie;
+    if (cookie != null) {
+      final eq = cookie.indexOf('=');
+      if (eq > 0 && eq < cookie.length - 1) {
+        await WebViewCookieManager()
+            .setCookie(
+              WebViewCookie(
+                name: cookie.substring(0, eq),
+                value: cookie.substring(eq + 1),
+                domain: widget.url.host,
+              ),
+            )
+            .catchError((_) {});
+      }
+    }
     await Future.wait(
       [
         controller.setJavaScriptMode(JavaScriptMode.unrestricted),
