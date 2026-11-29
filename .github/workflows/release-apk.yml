@@ -70,22 +70,30 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      # The runner ships NDK 27.3 and 29.0; this build needs the 28.2 Flutter
-      # declares, because runtime/tawcroot/source.json pins the same revision and
-      # build.py refuses anything else.
-      - name: Install Flutter's default NDK
+      # The runner ships NDK 27.3 and 29.0 but not the 28.2.13676358 that AGP and
+      # runtime/tawcroot/source.json both pin, and sdkmanager reliably dies mid-download
+      # on this image. Take the archive the SDK manager itself would fetch (same URL,
+      # size and SHA-1 as repository2-3.xml), verify it, and point ANDROID_NDK_HOME at
+      # it -- build.py reads that env var before looking in the SDK.
+      - name: Install NDK 28.2.13676358
         run: |
-          extension=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
-          version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-          android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-          test -n "$android_home"
-          # `test -d` is not enough: an interrupted sdkmanager leaves the directory
-          # without source.properties, and build.py reads Pkg.Revision from it.
-          if ! grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties" 2>/dev/null; then
-            rm -rf "$android_home/ndk/$version"
-            "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+          set -euo pipefail
+          version=28.2.13676358
+          url=https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          sha1=a7b54a5de87fecd125a17d54f73c446199e72a64
+          ndk=$RUNNER_TEMP/ndk/$version
+          if ! grep -q "Pkg.Revision=$version" "$ndk/source.properties" 2>/dev/null; then
+            rm -rf "$ndk" && mkdir -p "$ndk"
+            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/ndk.zip" "$url"
+            echo "$sha1  $RUNNER_TEMP/ndk.zip" | sha1sum -c -
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP/ndk-unpack"
+            mv "$RUNNER_TEMP/ndk-unpack/android-ndk-r28c/." "$ndk/"
+            rm -rf "$RUNNER_TEMP/ndk-unpack" "$RUNNER_TEMP/ndk.zip"
           fi
-          grep -q "Pkg.Revision=$version" "$android_home/ndk/$version/source.properties"
+          grep -q "Pkg.Revision=$version" "$ndk/source.properties"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ndk ready: $ndk"
       - name: Dependencies and local.properties
         working-directory: app
         run: |
