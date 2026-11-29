@@ -184,7 +184,7 @@ class _WebHomeState extends ConsumerState<WebHome> {
         onSession: _onSession,
       ),
       PairedDshWeb(:final url, :final hostName, :final cookie) => WebViewPage(
-        key: ValueKey((url, phoneLayout, cookie)),
+        key: ValueKey((url, phoneLayout, cookie?.value)),
         url: url,
         title: context.l10n.webTitle,
         subtitle: hostName,
