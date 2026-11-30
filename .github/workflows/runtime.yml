@@ -8,8 +8,11 @@
 # Release builds still follow docs/release.md.
 name: Runtime
 
+# The one place the bundled runtime is built. A release build calls this rather
+# than growing its own copy of the same steps.
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     branches: [main]
     paths: ['.github/workflows/runtime.yml']

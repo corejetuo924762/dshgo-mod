@@ -1,0 +1,67 @@
+name: Golden fonts
+description: >-
+  Fetch the exact Noto fonts the goldens were drawn with and install them where the
+  tests read them. Different glyph versions draw different goldens, so CI and the
+  golden renderer must agree on these versions: they come from tooling/versions.json
+  through the caller, never from a default kept here.
+
+inputs:
+  font-dir:
+    description: Directory the Noto CJK faces are installed into (DSH_TEST_FONT_DIR)
+    required: true
+  cjk-version:
+    description: Debian package version of fonts-noto-cjk
+    required: true
+  emoji-version:
+    description: noto-emoji release tag the emoji face comes from
+    required: true
+  emoji-sha256:
+    description: sha256 of NotoColorEmoji.ttf at that tag
+    required: true
+
+outputs:
+  cache-hit:
+    description: Whether the fonts were already restored
+    value: ${{ steps.fonts.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # Only the files the tests read, cached: the 206 MB of packages sometimes take
+    # apt's mirror longer than the job's whole timeout. Saved right after the
+    # download, so a job that fails or times out later doesn't lose it.
+    - name: Restore the fonts the goldens were drawn with
+      id: fonts
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/test-fonts
+        key: test-fonts-${{ inputs.cjk-version }}-${{ inputs.emoji-version }}
+    - name: Download the fonts
+      if: steps.fonts.outputs.cache-hit != 'true'
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      env:
+        NOTO_CJK_VERSION: ${{ inputs.cjk-version }}
+        NOTO_EMOJI_VERSION: ${{ inputs.emoji-version }}
+        NOTO_EMOJI_SHA256: ${{ inputs.emoji-sha256 }}
+      run: |
+        sudo apt-get update -q
+        apt-get download fonts-noto-cjk="${NOTO_CJK_VERSION}" fonts-noto-cjk-extra="${NOTO_CJK_VERSION}"
+        for deb in fonts-noto-cjk*.deb; do dpkg-deb -x "$deb" unpacked; done
+        mkdir -p ~/test-fonts
+        cp unpacked/usr/share/fonts/opentype/noto/NotoSansCJK-{Regular,Bold,Light}.ttc ~/test-fonts/
+        curl -fsSL --retry 3 -o ~/test-fonts/NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/${NOTO_EMOJI_VERSION}/fonts/NotoColorEmoji.ttf"
+        echo "${NOTO_EMOJI_SHA256}  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
+    - name: Save the fonts
+      if: steps.fonts.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/test-fonts
+        key: ${{ steps.fonts.outputs.cache-primary-key }}
+    - name: Install the fonts
+      shell: bash
+      env:
+        DSH_TEST_FONT_DIR: ${{ inputs.font-dir }}
+      run: |
+        sudo install -Dm644 -t "${DSH_TEST_FONT_DIR}" ~/test-fonts/NotoSansCJK-*.ttc
+        sudo install -Dm644 ~/test-fonts/NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf

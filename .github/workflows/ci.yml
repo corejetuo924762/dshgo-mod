@@ -18,9 +18,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  FLUTTER_VERSION: 3.47.7
-  NODE_VERSION: 24.22.1
-  GRADLE_VERSION: 9.3.1
+  # Every version this workflow builds with lives in tooling/versions.json. The first
+  # step of every job reads it; nothing here spells one out again.
   TZ: Asia/Shanghai
 
 jobs:
@@ -64,10 +63,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # One read of tooling/versions.json per job. A workflow that spells one of
+      # these out again fails tooling/version.py check.
+      - &versions
+        name: Read the versions this job builds with
+        id: versions
+        run: python3 tooling/version.py outputs \
+          FLUTTER_VERSION NODE_VERSION GRADLE_VERSION NOTO_CJK_VERSION \
+          NOTO_EMOJI_VERSION NOTO_EMOJI_SHA256 >> "$GITHUB_OUTPUT"
       - &node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: ${{ steps.versions.outputs.NODE_VERSION }}
       - name: Generated files are in sync
         run: |
           python3 app/tool/l10n_merge.py --check
@@ -109,14 +116,15 @@ jobs:
         working-directory: app
     steps:
       - *checkout
+      - *versions
       - *node
       - &flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        uses: ./.github/actions/flutter-toolchain
+        # The analyzer generates the localization itself in the step below, so the
+        # action installs Flutter and resolves only.
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - run: flutter pub get --enforce-lockfile
+          version: ${{ steps.versions.outputs.FLUTTER_VERSION }}
+          gen-l10n: "false"
       - name: Analyze, and generated localization matches its source
         run: |
           flutter analyze --no-pub
@@ -144,50 +152,24 @@ jobs:
         shard: [0, 1, 2]
     env:
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
-      NOTO_CJK_VERSION: 1:20230817+repack1-3
-      NOTO_EMOJI_VERSION: v2.051
     defaults:
       run:
         working-directory: app
     steps:
       - *checkout
+      - *versions
       - *node
       - *flutter
-      # The goldens have Noto Color Emoji 2.051; Ubuntu's 2.047 draws the glyphs differently.
-      # Only the files the tests read, cached: the 206 MB of packages sometimes take apt's
-      # mirror longer than the job's whole timeout. Saved right after the download, so a
-      # job that fails or times out later doesn't lose it.
-      - &restore-fonts
-        name: Restore the fonts the goldens were drawn with
-        id: fonts
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The goldens have the Noto Color Emoji release the manifest names; Ubuntu's 2.047
+      # draws those glyphs differently. The four steps are one action so this job and the
+      # golden renderer cannot drift apart.
+      - &golden-fonts
+        uses: ./.github/actions/golden-fonts
         with:
-          path: ~/test-fonts
-          key: test-fonts-${{ env.NOTO_CJK_VERSION }}-${{ env.NOTO_EMOJI_VERSION }}
-      - &download-fonts
-        name: Download the fonts
-        if: steps.fonts.outputs.cache-hit != 'true'
-        working-directory: ${{ runner.temp }}
-        run: |
-          sudo apt-get update -q
-          apt-get download fonts-noto-cjk="$NOTO_CJK_VERSION" fonts-noto-cjk-extra="$NOTO_CJK_VERSION"
-          for deb in fonts-noto-cjk*.deb; do dpkg-deb -x "$deb" unpacked; done
-          mkdir -p ~/test-fonts
-          cp unpacked/usr/share/fonts/opentype/noto/NotoSansCJK-{Regular,Bold,Light}.ttc ~/test-fonts/
-          curl -fsSL --retry 3 -o ~/test-fonts/NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/$NOTO_EMOJI_VERSION/fonts/NotoColorEmoji.ttf"
-          echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
-      - &save-fonts
-        name: Save the fonts
-        if: steps.fonts.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/test-fonts
-          key: ${{ steps.fonts.outputs.cache-primary-key }}
-      - &install-fonts
-        name: Install the fonts
-        run: |
-          sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
-          sudo install -Dm644 ~/test-fonts/NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf
+          font-dir: ${{ env.DSH_TEST_FONT_DIR }}
+          cjk-version: ${{ steps.versions.outputs.NOTO_CJK_VERSION }}
+          emoji-version: ${{ steps.versions.outputs.NOTO_EMOJI_VERSION }}
+          emoji-sha256: ${{ steps.versions.outputs.NOTO_EMOJI_SHA256 }}
       # fish and zsh for test/remote/ssh_start_completion_test.dart, cached like the fonts and
       # for the same reason. The packages are whatever this runner image lacks, so the image
       # version is in the key.
@@ -261,7 +243,12 @@ jobs:
       PUB_HOSTED_URL: https://pub.flutter-io.cn # The registry these two lockfiles were resolved from.
     steps:
       - *checkout
-      - *flutter
+      - *versions
+      - name: Install Flutter, without touching the app's dependencies
+        uses: ./.github/actions/flutter-toolchain
+        with:
+          version: ${{ steps.versions.outputs.FLUTTER_VERSION }}
+          resolve: "false"
       - name: Dependencies, and OpenSSH for the transport interoperability tests
         run: |
           for pkg in dsh_client dsh_tavern; do
@@ -317,6 +304,7 @@ jobs:
       UV_USE_IO_URING: 0
     steps:
       - *checkout
+      - *versions
       - *node
       - name: Restore the patched DSH and pnpm prefixes
         id: runtime-prefixes
@@ -325,7 +313,7 @@ jobs:
           path: |
             ${{ runner.temp }}/dsh
             ${{ runner.temp }}/pnpm
-          key: runtime-prefixes-v1-${{ runner.os }}-${{ runner.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('.github/workflows/ci.yml', 'runtime/locks/**/package*.json', 'runtime/patches/**', 'runtime/session-deletion/**', 'runtime/lib/rtbuild.py', 'runtime/build-runtime.sh') }}
+          key: runtime-prefixes-v1-${{ runner.os }}-${{ runner.arch }}-node${{ steps.versions.outputs.NODE_VERSION }}-${{ hashFiles('.github/workflows/ci.yml', 'runtime/locks/**/package*.json', 'runtime/patches/**', 'runtime/session-deletion/**', 'runtime/lib/rtbuild.py', 'runtime/build-runtime.sh') }}
       - name: Install a throwaway patched DSH
         if: steps.runtime-prefixes.outputs.cache-hit != 'true'
         run: |
@@ -406,21 +394,17 @@ jobs:
     timeout-minutes: 20
     env:
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
-      NOTO_CJK_VERSION: 1:20230817+repack1-3
-      NOTO_EMOJI_VERSION: v2.051
     steps:
       - *checkout
+      - *versions
       - *flutter
-      - *restore-fonts
-      - *download-fonts
-      - *save-fonts
-      - *install-fonts
-      # Package resolution, native hooks and localization generation are explicit
-      # preparation. The replay's product HTTP guard starts inside its test bundles.
+      - *golden-fonts
+      # The app's dependencies and localization came with the flutter toolchain action;
+      # this adds the Dart package the replay imports and the merged ARBs it reads.
       - name: Prepare replay dependencies and localization
         run: |
           (cd packages/dsh_client && PUB_HOSTED_URL=https://pub.flutter-io.cn dart pub get --enforce-lockfile)
-          (cd app && flutter pub get --enforce-lockfile && python3 tool/l10n_merge.py --no-gen && flutter gen-l10n)
+          (cd app && python3 tool/l10n_merge.py --no-gen && flutter gen-l10n)
       - name: Read actual engine evidence from this run
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -451,6 +435,7 @@ jobs:
       DSH_MAVEN_MIRRORS: 0 # The Aliyun mirrors are slow and unreliable from a US runner.
     steps:
       - *checkout
+      - *versions
       - &java
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -459,13 +444,12 @@ jobs:
       - *flutter
       - name: Flutter plugins and local.properties
         working-directory: app
-        run: |
-          flutter pub get --enforce-lockfile
-          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+        # The dependencies came with the flutter toolchain action above.
+        run: printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
       # gradlew is not tracked, so Gradle comes from here. The two flavors differ only in ABI.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
+          gradle-version: ${{ steps.versions.outputs.GRADLE_VERSION }}
       # Without the Flutter build task: it compiles the Dart side for the APK, close to a
       # minute, and the JVM tests read none of it.
       - working-directory: app/android
@@ -488,6 +472,7 @@ jobs:
         working-directory: app
     steps:
       - *checkout
+      - *versions
       - *java
       - *flutter
       # The image ships toolchains this build never touches, and the release build plus
@@ -504,15 +489,13 @@ jobs:
       # sources are built against (tooling/setup-toolchain.sh sets up the same pieces
       # locally, emulator aside).
       - name: Install Flutter's default NDK
-        run: |
-          extension=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
-          version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-          android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-          test -n "$android_home"
-          test -d "$android_home/ndk/$version" || "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+        uses: ./.github/actions/ndk
+        with:
+          mode: flutter-default
       - name: Dependencies and local.properties
+        # The dependencies came with the flutter toolchain action above; this writes the
+        # paths Gradle needs and points the wrapper at the official distribution.
         run: |
-          flutter pub get --enforce-lockfile
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" "$FLUTTER_ROOT" > android/local.properties
           # The tracked wrapper names a Tencent mirror, which a runner in the US waits on:
           # the official host, same version, for this build only (Flutter keeps the file it

@@ -1,0 +1,97 @@
+name: Android NDK
+description: >-
+  Put the NDK this build needs in place, by whatever means the caller's job can.
+  The three callers install it three structurally different ways and the
+  differences are load-bearing, so they stay three branches here rather than one
+  merged implementation.
+
+    flutter-default  Flutter's Gradle plugin names the version; install it with
+                     sdkmanager when the runner lacks it.
+    pinned-archive   Fetch the archive sdkmanager itself would, verify it, unpack
+                     it and point ANDROID_NDK_HOME at it. For images where
+                     sdkmanager dies mid-download.
+    pinned-required  sdkmanager installs a version the caller already resolved;
+                     fail if it does not land.
+
+inputs:
+  mode:
+    description: flutter-default / pinned-archive / pinned-required
+    required: true
+  version:
+    description: NDK version (pinned-archive, pinned-required); the caller resolves it
+    required: false
+    default: ""
+  archive-url:
+    description: Archive URL (pinned-archive)
+    required: false
+    default: ""
+  archive-sha1:
+    description: SHA-1 of that archive, as repository2-3.xml publishes it (pinned-archive)
+    required: false
+    default: ""
+  archive-root:
+    description: Directory the archive unpacks to (pinned-archive)
+    required: false
+    default: ""
+  install-dir:
+    description: Where pinned-archive puts the NDK, relative to the workspace
+    required: false
+    default: .ndk
+
+runs:
+  using: composite
+  steps:
+    - name: Install Flutter's default NDK
+      if: inputs.mode == 'flutter-default'
+      shell: bash
+      run: |
+        extension=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
+        version=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$extension" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+        android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+        test -n "$android_home"
+        test -d "$android_home/ndk/$version" || "$android_home/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+
+    - name: Install the NDK from its archive
+      if: inputs.mode == 'pinned-archive'
+      shell: bash
+      env:
+        NDK_VERSION: ${{ inputs.version }}
+        NDK_URL: ${{ inputs.archive-url }}
+        NDK_SHA1: ${{ inputs.archive-sha1 }}
+        NDK_ARCHIVE_ROOT: ${{ inputs.archive-root }}
+        NDK_INSTALL_DIR: ${{ inputs.install-dir }}
+      run: |
+        set -euo pipefail
+        : "${NDK_VERSION:?pinned-archive needs a version}"
+        # Unpack under the work directory, not inside RUNNER_TEMP: moving a tree
+        # onto a path inside itself is "Device or resource busy".
+        ndk="$GITHUB_WORKSPACE/$NDK_INSTALL_DIR/$NDK_VERSION"
+        # source.properties writes "Pkg.Revision = <version>", spaces around the
+        # equals; build.py splits on "=" so it does not care, a plain grep does.
+        if ! grep -qE "^Pkg\.Revision[[:space:]]*=[[:space:]]*${NDK_VERSION}\$" "$ndk/source.properties" 2>/dev/null; then
+          echo "fetching $NDK_URL"
+          mkdir -p "$GITHUB_WORKSPACE/$NDK_INSTALL_DIR"
+          curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$GITHUB_WORKSPACE/$NDK_INSTALL_DIR/ndk.zip" "$NDK_URL"
+          echo "$NDK_SHA1  $GITHUB_WORKSPACE/$NDK_INSTALL_DIR/ndk.zip" | sha1sum -c -
+          echo "unpacking"
+          unzip -q "$GITHUB_WORKSPACE/$NDK_INSTALL_DIR/ndk.zip" -d "$GITHUB_WORKSPACE/$NDK_INSTALL_DIR"
+          # The archive's root directory IS the NDK; rename it into place rather
+          # than copying 2 GB into a sibling.
+          rm -rf "$ndk"
+          mv "$GITHUB_WORKSPACE/$NDK_INSTALL_DIR/$NDK_ARCHIVE_ROOT" "$ndk"
+          rm -f "$GITHUB_WORKSPACE/$NDK_INSTALL_DIR/ndk.zip"
+        fi
+        echo "checking $ndk"
+        grep -qE "^Pkg\.Revision[[:space:]]*=[[:space:]]*${NDK_VERSION}\$" "$ndk/source.properties" || { echo "::error::no Pkg.Revision $NDK_VERSION in $ndk/source.properties"; head -12 "$ndk/source.properties" 2>/dev/null; exit 1; }
+        test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" || { echo "::error::clang missing"; ls "$ndk" | head -12; exit 1; }
+        echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+        echo "ndk ready: $ndk"
+
+    - name: Install the pinned NDK with sdkmanager
+      if: inputs.mode == 'pinned-required'
+      shell: bash
+      env:
+        NDK_VERSION: ${{ inputs.version }}
+      run: |
+        : "${NDK_VERSION:?pinned-required needs a version}"
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"

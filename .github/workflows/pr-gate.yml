@@ -18,14 +18,38 @@ concurrency:
 
 jobs:
   check-contributor:
-    if: github.repository == 'ccch1mneyyy/dsh-Go'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
       pull-requests: write
     steps:
+      # The repository this gate exists for is a repository variable, not a literal.
+      # The check runs here rather than in the job's if: a false condition there skips
+      # the job silently, which is how this gate went its whole life without closing
+      # a single PR. A missing variable is a misconfiguration and fails instead.
+      - name: Refuse to run without the repository it guards
+        env:
+          DSH_REPO_SLUG: ${{ vars.DSH_REPO_SLUG }}
+        run: |
+          if [ -z "${DSH_REPO_SLUG}" ]; then
+            echo "::error::set the DSH_REPO_SLUG repository variable to <owner>/<repo>; the PR gate cannot decide without it"
+            exit 1
+          fi
+          echo "guarding ${DSH_REPO_SLUG}"
+      - name: Report a gate that does not apply here
+        id: applies
+        env:
+          DSH_REPO_SLUG: ${{ vars.DSH_REPO_SLUG }}
+        run: |
+          if [ "${DSH_REPO_SLUG}" != "${{ github.repository }}" ]; then
+            echo "::notice::this repository is not ${DSH_REPO_SLUG}; the PR gate is inactive here"
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Checkout default branch only
+        if: steps.applies.outputs.active == 'true'
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -33,6 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: Check pull request intake policy
+        if: steps.applies.outputs.active == 'true'
         uses: actions/github-script@v9
         with:
           script: |
