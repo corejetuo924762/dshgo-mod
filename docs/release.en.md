@@ -270,3 +270,5 @@ Download timeouts: 15 s to connect, 30 s without data counts as a drop; a single
 - [ ] Backgrounding during the download, losing and regaining the network, killing the process and reopening: all resume
 - [ ] Vendor ROMs (vivo / Xiaomi / Huawei): the built-in install interceptor and "safe install" flow do not leave the app stuck at "installing" (the app releases it 3 s after returning to the foreground)
 - [ ] The public mirrors actually work, and the app falls back when GitHub is unreachable
+
+The source of every release and CI evidence row, and where it goes, is the [release and CI evidence ledger](release-evidence.en.md).

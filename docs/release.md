@@ -270,3 +270,5 @@ App 这边（`app/lib/update/delta.dart`、`app/lib/state/update_state.dart`）�
 - [ ] 下载中切到后台、断网再恢复、杀进程后重进：都能续传
 - [ ] 国产 ROM（vivo / 小米 / 华为）：自带的安装拦截页、「安全安装」流程不会让 App 卡在「安装中」（App 回到前台 3 秒后会自动放开）
 - [ ] 公共镜像实测可用；GitHub 不通时能回落
+
+每一条发布与 CI 证据的取数口径和填写位置见 [发布与 CI 证据台账](release-evidence.md)。
