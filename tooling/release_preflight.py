@@ -104,8 +104,6 @@ def admit(repo: str, sha: str) -> None:
         "--branch", "main", "--workflow", "ci.yml", "--limit", "20",
         "--json", "databaseId,headSha,event,headBranch,workflowName,status,conclusion",
     )
-    if not isinstance(runs, list):
-        raise PreflightError("gh run list returned no run list")
     failures = []
     for run in push_runs(runs, sha):
         payload = gh_json("run", "view", str(run["databaseId"]), "--repo", repo, "--json", "jobs")
@@ -183,8 +181,6 @@ def check_assets(dist: pathlib.Path, name: str) -> None:
         manifest = json.loads((dist / "update.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise PreflightError(f"{dist / 'update.json'}: {error}") from error
-    if not isinstance(manifest, dict):
-        raise PreflightError(f"{dist / 'update.json'} is not a JSON object")
     shipped = str(manifest.get("version", "")).split("+", 1)[0]
     if shipped != name:
         raise PreflightError(f"update.json is for {shipped!r}, not {name!r}")

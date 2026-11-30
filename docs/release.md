@@ -80,8 +80,8 @@ versionCode = (年 - 2026) × 10^8 + MMDDhhmm      时钟固定按 UTC+8
    ```
 
    `version_name` 留空即读 `app/pubspec.yaml`；显式给出时必须与 pubspec 相等。`build` job 先用 `tooling/build-apk.sh --no-companion` 出 arm64 包（运行时要先由 `runtime.yml` 产出 `runtime/out/arm64-v8a/`），只保留 14 天 artifact；`release` job 只在 `workflow_dispatch` 下运行。
-4. **准入断言**：`release` job 第一步断言当前 ref 是 `refs/heads/main`，并用 `gh run list --commit <SHA> --branch main --workflow ci.yml --event push` 找到同一个 `headSha` 且 `conclusion=success` 的 `CI OK`。任一不成立即 fail，不产 Release。
-5. **正式签名**：`release` job 把四条 `ANDROID_*` secret 解码成临时 `key.properties`（`umask 077`，构建后 `if: always()` 删除）；任一 secret 为空即 fail，不回落 debug 签名。构建后 `apksigner verify -v --min-sdk-version 21 --print-certs`：v1、v2、v3 全为 `true`，证书主题不含 `CN=Android Debug`，证书 SHA-256 等于固定指纹（见「签名」）。
+4. **准入（admit）**：`release` job 第一步跑 `python3 -I tooling/release_preflight.py admit`，它用 `gh run list --commit <SHA> --branch main --workflow ci.yml --event push` 找到同一个 `headSha`、带 `CI OK` 且 `conclusion=success` 的那次 run；找不到即 fail，不产 Release。一次 run 只对应一个 commit，同一个 SHA 上的 CI 结果就是这份内容的结果。
+5. **正式签名**：`release` job 把四条 `ANDROID_*` secret 解码成临时 `key.properties`（`umask 077`，构建后 `if: always()` 删除）；任一 secret 为空即 fail，不回落 debug 签名。构建后 `apksigner verify -v --min-sdk-version 21 --print-certs`：v1、v2、v3 全为 `true`，证书主题不含 `CN=Android Debug`。
 6. **三层预检**：`python3 -I tooling/check_runtime_bundle.py arm64`；APK 内 `assets/runtime/manifest.json` 在场；`release_assets.py` 的 `check_abis`（ABI 唯一）与 `check_apk_jni`（R8 未裁掉 JNI）。任一失败即中止且不产 Release。CI 发布包不带伙伴小屋，所以还要断言资产内不出现 `whale-girl.zip`。
 7. **生成三件套**：
 
@@ -91,7 +91,7 @@ versionCode = (年 - 2026) × 10^8 + MMDDhhmm      时钟固定按 UTC+8
 
    产物在 `dist/`，只有 `dsh-go-<版本名>-arm64.apk`、`SHA256SUMS`、`update.json`。`--delta-from 0` 不联网，也不产 `.dshdelta`；`--notes-out` 把同一份正文写进文件，建 draft 时作为 `--notes-file` 传给 `gh release create`。
 8. **建 draft**：`release` job 用 `GITHUB_TOKEN`（`contents: write` 只在该 job）建 `v<版本名>` 的 draft 并上传三件套，不自动 publish。同版本名已有 Release 时 `gh release view` 直接 fail，要发就升版本名。
-9. **匿名回验**：publish 前用不带凭据的请求逐个拉 `https://api.github.com/repos/corejetuo924762/dshgo-mod/releases/latest`、`https://github.com/corejetuo924762/dshgo-mod/releases/latest/download/update.json`、`https://github.com/corejetuo924762/dshgo-mod/releases/latest/download/SHA256SUMS`，把三件套的大小与 SHA-256 和 `dist/` 对比，并逐字节比对 APK。任一项不一致即把本次 draft 撤回或删除并清 tag，不公开。
+9. **读取 draft 并比对**：publish 前，`release` job 用带 token 的只读 `gh release download` 把 draft 的三件套拉回本地，与 `dist/` 逐字节比对：名字、大小、SHA-256 都要一致，再用 `diff -r` 比字节。不一致即 fail，draft 留在原处供检查或删除，不公开。匿名回验发生在 publish 之后，属于人工步骤：draft 的资产匿名请求是 404，`releases/latest/download/...` 在 publish 前也不指向这一版，所以 CI 内能证明的是「draft 装的正是 `dist/` 的字节」，公开 URL 要等本人点 publish 后再用不带凭据的请求核对。
 10. **真机双路径**：draft 之后在真机上走两条路径，见「真机验证清单」。两条都有结论才进入下一步，并记录系统版本、厂商 ROM 与卸载清空范围。
 11. **本人点 publish**：以上全部通过后，由本人在 GitHub 上把 draft 改成正式发布。发布后 Release 不可变：资产不可增改删，tag 不可移动。
 
