@@ -486,13 +486,20 @@ jobs:
           (cd app && python3 tool/l10n_merge.py --no-gen && flutter gen-l10n)
       # A green runtime left its report in the cache; a red one also uploaded it.
       # Either way this job reads the engine run of this same workflow run.
+      # Re-run failed jobs restarts this job alone: run_attempt goes up while the
+      # runtime job stays green and saves nothing under the new attempt, so the
+      # exact key misses. restore-keys then takes the newest earlier attempt of
+      # this same run id, which is the runtime's own save.
+      # No continue-on-error: a miss is not a failure (the restore reports
+      # cache-hit=false and the replay then fails on the missing XML, where the
+      # problem belongs), so only a real cache-service error fails this step.
       - name: Read the engine report this run held for the replay
         if: needs.runtime.result == 'success'
-        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/companion-engine
           key: companion-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: companion-engine-${{ github.run_id }}-
       - name: Read actual engine evidence of a failed runtime
         if: needs.runtime.result != 'success'
         continue-on-error: true
