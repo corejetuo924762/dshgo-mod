@@ -17,6 +17,12 @@ A file that fails in a bundle may only miss what a process of its own gave it,
 so CI runs those again alone:
 
   flutter test $(python3 tool/bundle_tests.py --failed result.json)
+
+A pass alone decides a file's result only once test/bundle_solo.txt names it. The
+same run names the ones it does not, and exits 1: those have no entry to be
+counted against, so the file that passed alone still fails the shard.
+
+  python3 tool/bundle_tests.py --unregistered again.txt
 """
 
 import argparse
@@ -82,21 +88,27 @@ def work(path):
     return 1 + text(path).count('testWidgets(') + 2 * text(path).count('matchesGoldenFile')
 
 
-def plan():
-    listed = set()
+def listed():
+    """The files test/bundle_solo.txt names, comments and blank lines aside."""
+    paths = set()
     for line in text(SOLO_LIST).splitlines():
         line = line.split('#')[0].strip()
         if line:
-            listed.add(line)
+            paths.add(line)
+    return paths
+
+
+def plan():
+    named = listed()
     solo, groups = [], {}
     for path in sorted(p for p in TEST.rglob('*_test.dart') if OUT not in p.parents):
-        if path.as_posix() in listed or own_config(path) or not PLAIN_MAIN.search(text(path)) or mentions(path, OWN_BINDING):
+        if path.as_posix() in named or own_config(path) or not PLAIN_MAIN.search(text(path)) or mentions(path, OWN_BINDING):
             solo.append(path)
             continue
         kind = 'widget' if mentions(path, WIDGET) else 'plain'
         area = path.parts[1] if len(path.parts) > 2 else 'root'
         groups.setdefault((area, kind), []).append(path)
-    missing = listed - {path.as_posix() for path in solo}
+    missing = named - {path.as_posix() for path in solo}
     if missing:
         sys.exit(f'{SOLO_LIST} lists files that are not there: {" ".join(sorted(missing))}')
     bundles = []
@@ -195,12 +207,25 @@ def failed(report):
     print('\n'.join(sorted(again)))
 
 
+def unregistered(again):
+    """The files that failed in a bundle, passed alone, and that the solo list does not
+    name: a pass alone decides a file's result only for a file the list names, so these
+    have no entry to be counted against and the shard fails."""
+    missing = sorted(set(Path(again).read_text(encoding='utf-8').split()) - listed())
+    if missing:
+        print('\n'.join(missing))
+        sys.exit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--shard', default='0/1', metavar='INDEX/TOTAL')
     parser.add_argument('--failed', metavar='REPORT')
+    parser.add_argument('--unregistered', metavar='AGAIN')
     args = parser.parse_args()
-    if args.failed:
+    if args.unregistered:
+        unregistered(args.unregistered)
+    elif args.failed:
         failed(args.failed)
     else:
         shard(*(int(part) for part in args.shard.split('/')))
