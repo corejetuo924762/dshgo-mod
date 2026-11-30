@@ -18,14 +18,43 @@ concurrency:
 
 jobs:
   check-contributor:
-    if: github.repository == 'ccch1mneyyy/dsh-Go'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
       pull-requests: write
     steps:
+      # The repository this gate exists for is a repository variable, not a literal.
+      # The check runs here rather than in the job's if: a false condition there skips
+      # the job silently, which is how this gate went its whole life without closing
+      # a single PR.
+      #
+      # A missing variable stops the gate instead of passing PRs through: it is the one
+      # check keeping external pull requests out, so a silent skip is worse than a red
+      # run. Setting DSH_GUARDED_REPO to <owner>/<repo> in the repository's Actions
+      # variables is the whole recovery -- no code change, no revert needed.
+      - name: Refuse to run without the repository it guards
+        env:
+          DSH_GUARDED_REPO: ${{ vars.DSH_GUARDED_REPO }}
+        run: |
+          if [ -z "${DSH_GUARDED_REPO}" ]; then
+            echo "::error::set the DSH_GUARDED_REPO repository variable to <owner>/<repo>; the PR gate cannot decide without it"
+            exit 1
+          fi
+          echo "guarding ${DSH_GUARDED_REPO}"
+      - name: Report a gate that does not apply here
+        id: applies
+        env:
+          DSH_GUARDED_REPO: ${{ vars.DSH_GUARDED_REPO }}
+        run: |
+          if [ "${DSH_GUARDED_REPO}" != "${{ github.repository }}" ]; then
+            echo "::notice::this repository is not ${DSH_GUARDED_REPO}; the PR gate is inactive here"
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Checkout default branch only
+        if: steps.applies.outputs.active == 'true'
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -33,6 +62,7 @@ jobs:
           persist-credentials: false
 
       - name: Check pull request intake policy
+        if: steps.applies.outputs.active == 'true'
         uses: actions/github-script@v9
         with:
           script: |

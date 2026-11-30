@@ -2,6 +2,12 @@
 # where oh-flutter publishes its AOT tools (app/ohos/README.md). Needs no secrets:
 # packaging and signing a HAP is a later job, once Command Line Tools and a
 # signing profile exist.
+#
+# Wind down: disabled manually in the repository's Actions settings. No HarmonyOS
+# build is being cut, and this job holds a macOS runner for 45 minutes. Re-enable it
+# here (Actions -> OHOS compile -> Enable workflow) when the HAP build is picked up
+# again; the workflow_call entry is what the private build calls meanwhile, and that
+# call runs whether or not the automatic triggers are on.
 name: OHOS compile
 
 # On main it runs after a merge, not on pull requests, so no PR waits for the macOS runner;
@@ -49,7 +55,10 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ inputs.source_sha && 'ccch1mneyyy/dsh-Go' || github.repository }}
+          # The private HAP build passes its own source_sha; the repository that sha
+          # lives in is its own variable -- a different question from which repository
+          # a gate guards, and the two would otherwise have to share one value.
+          repository: ${{ inputs.source_sha && vars.DSH_SOURCE_REPO || github.repository }}
           ref: ${{ inputs.source_sha || '' }}
           persist-credentials: false
 

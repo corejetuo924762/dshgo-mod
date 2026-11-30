@@ -28,13 +28,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Read the NDK version this build pins
+        id: versions
+        run: python3 tooling/version.py outputs NDK_VERSION >> "$GITHUB_OUTPUT"
       - name: Verify source patch application
         run: python3 -m unittest discover -s runtime/tests -p test_tawcroot_build.py
+      # The version comes from runtime/tawcroot/source.json through version.py, which is
+      # the same read this job used to do inline.
+      - name: Install the pinned NDK
+        uses: ./.github/actions/ndk
+        with:
+          mode: pinned-required
+          version: ${{ steps.versions.outputs.NDK_VERSION }}
       - name: Build the packaged launcher for both ABIs
-        run: |
-          version=$(python3 -c 'import json; print(json.load(open("runtime/tawcroot/source.json"))["ndkVersion"])')
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
-          python3 -I runtime/tawcroot/build.py --ndk "$ANDROID_HOME/ndk/$version"
+        run: python3 -I runtime/tawcroot/build.py --ndk "$ANDROID_HOME/ndk/${{ steps.versions.outputs.NDK_VERSION }}"
       - name: Verify the actual launcher on the Linux host
         run: |
           timeout 45s /usr/bin/python3 runtime/tests/tawcroot_shm_probe.py --host-self-test

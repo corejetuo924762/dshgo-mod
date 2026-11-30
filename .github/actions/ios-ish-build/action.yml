@@ -1,0 +1,74 @@
+name: iOS iSH build
+description: >-
+  Build the iSH guest and its N-API owner for the simulator and the device, behind
+  the cache that makes it cheap. The five steps were byte-identical in the two iOS
+  jobs; they are one action now. The cache keys come from build-ish.sh itself, so a
+  change to the pinned inputs recompiles and nothing else does.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the iSH build tools
+      shell: bash
+      run: |
+        # Homebrew ships ld.lld in its own formula now, not with llvm.
+        brew install llvm lld
+        python3 -m venv "$RUNNER_TEMP/ish-tools"
+        "$RUNNER_TEMP/ish-tools/bin/pip" install meson==1.7.2 ninja==1.11.1.4
+        echo "$RUNNER_TEMP/ish-tools/bin" >> "$GITHUB_PATH"
+        echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+        echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+        PATH="$(brew --prefix lld)/bin:$PATH" ld.lld --version
+      # The path entries ride in the job's GITHUB_PATH file, so the build steps that
+      # follow find meson, ninja and ld.lld without repeating these paths.
+
+    - name: Identify the pinned iSH build inputs
+      id: ish-inputs
+      shell: bash
+      run: |
+        device="$(bash tooling/ios/build-ish.sh --cache-key iphoneos)"
+        simulator="$(bash tooling/ios/build-ish.sh --cache-key iphonesimulator)"
+        key="$(printf '%s\n%s\n' "$device" "$simulator" | shasum -a 256 | cut -d' ' -f1)"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the iSH frameworks and fixed source archive
+      id: ish-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          app/ios/Engine/ish-cache
+          app/ios/Engine/build/iphoneos/guest
+          app/ios/Engine/build/iphonesimulator/guest
+        key: ${{ runner.os }}-ish-${{ steps.ish-inputs.outputs.key }}
+
+    - name: Compile iSH and its N-API owner for the simulator and device
+      id: ish-build
+      shell: bash
+      run: |
+        for sdk in iphonesimulator iphoneos; do
+          out="app/ios/Engine/build/$sdk/guest"
+          log="$RUNNER_TEMP/ish-$sdk.log"
+          if ! bash tooling/ios/build-guest-addon.sh "$sdk" "$out" 2>&1 | tee "$log"; then
+            tail -n 12 "$log" | cut -c1-600 | sed -e 's/%/%25/g' -e 's/^/::error title=iSH build::/'
+            exit 1
+          fi
+          for name in DshGuest DshGuestBridge; do
+            binary="$out/$name.framework/$name"
+            file "$binary"
+            xcrun lipo "$binary" -verify_arch arm64
+            install_name="$(xcrun otool -D "$binary" | tail -n 1)"
+            test "$install_name" = "@rpath/$name.framework/$name"
+            xcrun vtool -show-build "$binary"
+          done
+          xcrun nm -gU "$out/DshGuestBridge.framework/DshGuestBridge" | grep 'napi_register_module_v1$'
+        done
+
+    - name: Save the compiled iSH cache
+      if: steps.ish-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          app/ios/Engine/ish-cache
+          app/ios/Engine/build/iphoneos/guest
+          app/ios/Engine/build/iphonesimulator/guest
+        key: ${{ steps.ish-cache.outputs.cache-primary-key }}

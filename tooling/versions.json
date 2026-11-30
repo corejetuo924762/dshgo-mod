@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "flutter": {
+    "version": "3.47.7",
+    "archives": {
+      "macosArm64Sha256": "dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e",
+      "linuxX64Sha256": "af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230"
+    }
+  },
+  "node": {
+    "version": "24.22.1"
+  },
+  "gradle": {
+    "version": "9.3.1"
+  },
+  "noto": {
+    "cjkVersion": "1:20230817+repack1-3",
+    "emojiVersion": "v2.051",
+    "emojiSha256": "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b"
+  },
+  "alpineRootfs": {
+    "fileName": "alpine-minirootfs-3.24.4-aarch64.tar.gz",
+    "sha256": "4b14c18f7e90a063b61462ea1462a5732c154bf6adad594974fe6487cd98a8de"
+  }
+}

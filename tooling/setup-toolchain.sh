@@ -6,8 +6,11 @@ set -euo pipefail
 
 DEV_ROOT="${DEV_ROOT:-$HOME/dev}"
 [[ $DEV_ROOT == /* ]] || DEV_ROOT="$PWD/$DEV_ROOT"
-FLUTTER_VERSION="${FLUTTER_VERSION:-3.47.7}"
-FLUTTER_SHA256="${FLUTTER_SHA256:-af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230}"
+ROOT=$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# One manifest: this script runs before a checkout is trusted for anything else, but
+# it sits in the checkout, so it reads the same file the workflows do.
+FLUTTER_VERSION="${FLUTTER_VERSION:-$(python3 "$ROOT/tooling/version.py" value flutter.version)}"
+FLUTTER_SHA256="${FLUTTER_SHA256:-$(python3 "$ROOT/tooling/version.py" value flutter.archives.linuxX64Sha256)}"
 CMDLINE_TOOLS_BUILD="${CMDLINE_TOOLS_BUILD:-13114758}"
 SYSTEM_IMAGE="${SYSTEM_IMAGE:-system-images;android-35;google_apis;x86_64}"
 

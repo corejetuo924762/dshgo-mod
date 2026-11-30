@@ -17,8 +17,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: 3.47.7
-  NODE_VERSION: 24.22.1
   TZ: Asia/Shanghai
 
 jobs:
@@ -27,8 +25,6 @@ jobs:
     timeout-minutes: 75
     env:
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
-      NOTO_CJK_VERSION: 1:20230817+repack1-3
-      NOTO_EMOJI_VERSION: v2.051
     defaults:
       run:
         working-directory: app
@@ -36,43 +32,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Read the versions this render uses
+        id: versions
+        # This job runs in app/; the script is at the repository root.
+        working-directory: .
+        run: python3 tooling/version.py outputs NODE_VERSION FLUTTER_VERSION NOTO_CJK_VERSION NOTO_EMOJI_VERSION NOTO_EMOJI_SHA256 >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+          node-version: ${{ steps.versions.outputs.NODE_VERSION }}
+      # The same action ci.yml uses, so the goldens and the CI check agree on the SDK
+      # and on the fonts; different glyph versions draw different goldens.
+      - uses: ./.github/actions/flutter-toolchain
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      # Match ci.yml's font inputs; different glyph versions produce different goldens.
-      - name: Restore golden fonts
-        id: fonts
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          version: ${{ steps.versions.outputs.FLUTTER_VERSION }}
+      - uses: ./.github/actions/golden-fonts
         with:
-          path: ~/test-fonts
-          key: test-fonts-${{ env.NOTO_CJK_VERSION }}-${{ env.NOTO_EMOJI_VERSION }}
-      - name: Download golden fonts
-        if: steps.fonts.outputs.cache-hit != 'true'
-        working-directory: ${{ runner.temp }}
-        run: |
-          sudo apt-get update -q
-          apt-get download fonts-noto-cjk="$NOTO_CJK_VERSION" fonts-noto-cjk-extra="$NOTO_CJK_VERSION"
-          for deb in fonts-noto-cjk*.deb; do dpkg-deb -x "$deb" unpacked; done
-          mkdir -p ~/test-fonts
-          cp unpacked/usr/share/fonts/opentype/noto/NotoSansCJK-{Regular,Bold,Light}.ttc ~/test-fonts/
-          curl -fsSL --retry 3 -o ~/test-fonts/NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/$NOTO_EMOJI_VERSION/fonts/NotoColorEmoji.ttf"
-          echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
-      - name: Save golden fonts
-        if: steps.fonts.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/test-fonts
-          key: ${{ steps.fonts.outputs.cache-primary-key }}
-      - name: Install golden fonts
-        run: |
-          sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
-          sudo install -Dm644 ~/test-fonts/NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf
-      - run: flutter pub get --enforce-lockfile
+          font-dir: ${{ env.DSH_TEST_FONT_DIR }}
+          cjk-version: ${{ steps.versions.outputs.NOTO_CJK_VERSION }}
+          emoji-version: ${{ steps.versions.outputs.NOTO_EMOJI_VERSION }}
+          emoji-sha256: ${{ steps.versions.outputs.NOTO_EMOJI_SHA256 }}
       - name: Run Flutter tests and render new goldens
         id: render
         env:

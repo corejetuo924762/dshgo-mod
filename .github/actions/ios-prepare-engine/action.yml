@@ -1,0 +1,29 @@
+name: iOS engine work tree
+description: >-
+  Prepare the engine work tree both iOS jobs compile against: Node, the patched
+  runtime and the engine sources land in DSH_IOS_ENGINE_WORK, and app/ios/Engine
+  is populated. The caller keeps its own steps either side of this one; the two
+  jobs interleave different checks between this and the iSH build, so the
+  preparation is one action and not one wrapper around both.
+
+inputs:
+  engine-work:
+    description: Path the engine build works in (DSH_IOS_ENGINE_WORK)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare the engine
+      id: prepare
+      shell: bash
+      env:
+        DSH_IOS_ENGINE_WORK: ${{ inputs.engine-work }}
+      run: |
+        python3 --version
+        log="$(mktemp)"
+        if ! bash tooling/ios/prepare-engine.sh 2>&1 | tee "$log"; then
+          tail -n 8 "$log" | cut -c1-600 | sed -e 's/%/%25/g' -e 's/^/::error title=prepare-engine::/'
+          exit 1
+        fi
+        ls -la app/ios/Engine

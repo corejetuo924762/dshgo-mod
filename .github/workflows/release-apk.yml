@@ -27,46 +27,46 @@ permissions:
 
 concurrency:
   group: release-apk-${{ github.ref }}
-  cancel-in-progress: true
+  # A release build is not a pull request's scratch work: a newer commit must not
+  # cancel one that is already producing an artifact.
+  cancel-in-progress: false
 
 jobs:
+  # The runtime has one build, in runtime.yml; this job only asks for it.
+  runtime:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    uses: ./.github/workflows/runtime.yml
+
   build:
+    needs: runtime
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    # 45 for the runtime, the rest for Gradle and the Dart AOT compile.
-    timeout-minutes: 90
+    # Gradle and the Dart AOT compile, now that the runtime is built beside this job.
+    timeout-minutes: 60
     env:
       DSH_MAVEN_MIRRORS: 0
-      # One pin for every workflow (ci.yml declares the same name).
-      FLUTTER_VERSION: 3.47.7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # Downloads are verified by hash on every run, so a stale cache is harmless.
-      - name: Restore the runtime download cache
-        id: rtcache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Read the versions this build uses
+        id: versions
+        run: python3 tooling/version.py outputs FLUTTER_VERSION NDK_VERSION NDK_ARCHIVE_URL NDK_ARCHIVE_SHA1 NDK_ARCHIVE_ROOT >> "$GITHUB_OUTPUT"
+      # The runtime job built it; build-apk.sh reads it from runtime/out/arm64-v8a.
+      - name: Take the runtime this run built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: runtime/.cache
-          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
-          restore-keys: runtime-downloads-v1-
-      - name: Build the arm64 runtime
-        run: runtime/build-runtime.sh arm64-v8a
-      - name: Check the bundle
-        run: python3 -I tooling/check_runtime_bundle.py arm64
-      - name: Save the runtime download cache
-        if: steps.rtcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          name: runtime-arm64-v8a
+          path: runtime/out/arm64-v8a
+      - uses: ./.github/actions/flutter-toolchain
+        # Resolve only: this job writes the Gradle paths itself once the NDK is in
+        # place, and the APK build reads no generated localization.
         with:
-          path: runtime/.cache
-          key: ${{ steps.rtcache.outputs.cache-primary-key }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v4
+          version: ${{ steps.versions.outputs.FLUTTER_VERSION }}
+          resolve: "false"
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '17'
@@ -75,46 +75,25 @@ jobs:
       # on this image. Take the archive the SDK manager itself would fetch (same URL,
       # size and SHA-1 as repository2-3.xml), verify it, and point ANDROID_NDK_HOME at
       # it -- build.py reads that env var before looking in the SDK.
-      - name: Install NDK 28.2.13676358
-        run: |
-          set -euo pipefail
-          version=28.2.13676358
-          url=https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
-          sha1=a7b54a5de87fecd125a17d54f73c446199e72a64
-          # Unpack under the work directory, not inside RUNNER_TEMP: moving a tree
-          # onto a path inside itself is "Device or resource busy".
-          ndk=$GITHUB_WORKSPACE/.ndk/$version
-          # source.properties writes "Pkg.Revision = 28.2.13676358", spaces around the
-          # equals; build.py splits on "=" so it does not care, a plain grep does.
-          if ! grep -qE "^Pkg\.Revision[[:space:]]*=[[:space:]]*$version$" "$ndk/source.properties" 2>/dev/null; then
-            echo "fetching $url"
-            mkdir -p "$GITHUB_WORKSPACE/.ndk"
-            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$GITHUB_WORKSPACE/.ndk/ndk.zip" "$url"
-            echo "$sha1  $GITHUB_WORKSPACE/.ndk/ndk.zip" | sha1sum -c -
-            echo "unpacking"
-            unzip -q "$GITHUB_WORKSPACE/.ndk/ndk.zip" -d "$GITHUB_WORKSPACE/.ndk"
-            # The archive's root directory IS the NDK; rename it into place rather
-            # than copying 2 GB into a sibling.
-            rm -rf "$ndk"
-            mv "$GITHUB_WORKSPACE/.ndk/android-ndk-r28c" "$ndk"
-            rm -f "$GITHUB_WORKSPACE/.ndk/ndk.zip"
-          fi
-          echo "checking $ndk"
-          grep -qE "^Pkg\.Revision[[:space:]]*=[[:space:]]*$version$" "$ndk/source.properties" || { echo "::error::no Pkg.Revision $version in $ndk/source.properties"; head -12 "$ndk/source.properties" 2>/dev/null; exit 1; }
-          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" || { echo "::error::clang missing"; ls "$ndk" | head -12; exit 1; }
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "ndk ready: $ndk"
+      - name: Install the pinned NDK
+        uses: ./.github/actions/ndk
+        with:
+          mode: pinned-archive
+          version: ${{ steps.versions.outputs.NDK_VERSION }}
+          # The version, the archive and what it unpacks to are one pin, read from
+          # runtime/tawcroot/source.json by the same script.
+          archive-url: ${{ steps.versions.outputs.NDK_ARCHIVE_URL }}
+          archive-sha1: ${{ steps.versions.outputs.NDK_ARCHIVE_SHA1 }}
+          archive-root: ${{ steps.versions.outputs.NDK_ARCHIVE_ROOT }}
       - name: Dependencies and local.properties
         working-directory: app
+        # The dependencies and their lockfile came with the flutter toolchain action.
         run: |
-          flutter pub get --enforce-lockfile
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" "$FLUTTER_ROOT" > android/local.properties
           sed -i 's|mirrors\.cloud\.tencent\.com/gradle/|services.gradle.org/distributions/|' \
             android/gradle/wrapper/gradle-wrapper.properties
-      # No disk trim and no NDK install, deliberately: this build compiles libtawcroot.so
-      # against the NDK the runner already ships (runtime/tawcroot/source.json pins the
-      # same 28.2.13676358 Flutter uses). Trimming first leaves that tree incomplete and
-      # installing it again needs the room the runtime and Gradle are about to take.
+      # No disk trim, deliberately: this build compiles libtawcroot.so against the NDK
+      # installed above, and trimming first leaves that tree incomplete.
       - name: Build the APK
         env:
           VERSION_NAME: ${{ inputs.version_name }}

@@ -1,3 +1,10 @@
+# Queues the published release's commit in the private HarmonyOS build repository.
+#
+# Wind down: disabled manually in the repository's Actions settings, and inactive even
+# when enabled: it needs DSH_REPO_SLUG and DSH_OHOS_BUILD_REPO as repository variables,
+# and no such build repository exists under either owner yet. Fill both in and
+# re-enable it here (Actions -> Queue HarmonyOS release build -> Enable workflow) once
+# that repository exists; until then the job reports itself inactive and exits clean.
 name: Queue HarmonyOS release build
 
 on:
@@ -9,15 +16,37 @@ permissions: {}
 
 jobs:
   dispatch:
-    if: github.repository == 'ccch1mneyyy/dsh-Go'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Two repository variables decide this job, and neither is set yet: the build
+      # repository does not exist under either owner. A missing one is not an error
+      # here -- this workflow stays inactive until someone creates the repository and
+      # fills both in, exactly as its disabled_manually state already says.
+      # DSH_GUARDED_REPO is the repository this workflow belongs to; it is not the same
+      # variable ohos-compile reads, which names where a source commit is fetched from.
+      - name: Decide whether this repository queues builds at all
+        id: applies
+        env:
+          DSH_GUARDED_REPO: ${{ vars.DSH_GUARDED_REPO }}
+          DSH_OHOS_BUILD_REPO: ${{ vars.DSH_OHOS_BUILD_REPO }}
+        run: |
+          if [ -z "${DSH_GUARDED_REPO}" ] || [ -z "${DSH_OHOS_BUILD_REPO}" ]; then
+            echo "::notice::DSH_GUARDED_REPO and DSH_OHOS_BUILD_REPO are not both set; the HarmonyOS release queue is inactive"
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          elif [ "${DSH_GUARDED_REPO}" != "${{ github.repository }}" ]; then
+            echo "::notice::this repository is not ${DSH_GUARDED_REPO}; the HarmonyOS release queue is inactive here"
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Queue the exact release commit in the private build repository
+        if: steps.applies.outputs.active == 'true'
         env:
           GH_TOKEN: ${{ secrets.OHOS_BUILD_DISPATCH_TOKEN }}
           SOURCE_SHA: ${{ github.sha }}
+          DSH_OHOS_BUILD_REPO: ${{ vars.DSH_OHOS_BUILD_REPO }}
         run: |
           : "${GH_TOKEN:?Set OHOS_BUILD_DISPATCH_TOKEN for the private build repository}"
-          gh workflow run harmony-hap.yml --repo ccch1mneyyy/dsh-go-ohos-build --ref main \
+          gh workflow run harmony-hap.yml --repo "${DSH_OHOS_BUILD_REPO}" --ref main \
             -f "source_sha=$SOURCE_SHA"
