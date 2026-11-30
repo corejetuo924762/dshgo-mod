@@ -21,8 +21,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: runtime-${{ github.ref }}
-  cancel-in-progress: true
+  # The calling workflow is part of the group: keyed on the ref alone, a release
+  # build that calls this would share a group with the next one and cancel the
+  # runtime job the first is waiting for -- the release's own artifact lost.
+  group: runtime-${{ github.workflow }}-${{ github.ref }}
+  # A call is running for someone else's artifact; only a fresh dispatch is scratch work.
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
 
 jobs:
   build:

@@ -5,11 +5,6 @@ description: >-
   jobs; they are one action now. The cache keys come from build-ish.sh itself, so a
   change to the pinned inputs recompiles and nothing else does.
 
-outputs:
-  cache-hit:
-    description: Whether the compiled frameworks came back from the cache
-    value: ${{ steps.ish-cache.outputs.cache-hit }}
-
 runs:
   using: composite
   steps:

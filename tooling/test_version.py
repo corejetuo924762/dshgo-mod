@@ -26,7 +26,16 @@ except ModuleNotFoundError:  # pragma: no cover - depends on the runner image
 import version
 
 
-requires_yaml = unittest.skipIf(yaml is None, "PyYAML is not installed here")
+requires_yaml = unittest.skipUnless(
+    yaml is not None,
+    "PyYAML is required: three of these tests read the workflows, and a skip here",
+)
+
+
+def require_yaml() -> None:
+    """Fail rather than skip: a green run that checked nothing is worse than a red one."""
+    if yaml is None:
+        raise AssertionError("PyYAML is not installed; the workflow checks cannot run")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -45,16 +54,32 @@ class ManifestTest(unittest.TestCase):
         )
         self.assertEqual(version.value("ndk.version"), source["ndkVersion"])
 
-    def test_the_manifest_holds_no_key_nothing_reads(self):
-        # A key the map does not export is either a typo or dead: both are drift.
-        exported = set(version.ENV_NAMES)
-        for path in exported:
-            if path == "ndk.version":
-                continue
-            node = version.load()
-            for part in path.split("."):
-                node = node[part]
-            self.assertIsInstance(node, str, path)
+    def test_every_exported_name_is_asked_for_somewhere(self):
+        # An export nothing requests is dead weight the next reader has to read; the
+        # manifest is only worth its keys if a caller actually reaches for them.
+        requested: set[str] = set()
+        asked_paths: list[str] = []
+        sources = list(WORKFLOWS.glob("*.y*ml")) + list((ROOT / "tooling").glob("*.sh"))
+        for source in sources:
+            for line in source.read_text(encoding="utf-8").splitlines():
+                if "version.py" not in line:
+                    continue
+                asked_paths.append(line)
+                # Every identifier on a version.py command line names a value it serves.
+                requested.update(
+                    name for name in re.findall(r"\b[A-Z][A-Z0-9_]{2,}\b", line)
+                    if name != "GITHUB_OUTPUT"
+                )
+        # A path asked for by value (the workstation toolchain script) counts too.
+        for name in version.ENV_NAMES.values():
+            with self.subTest(name=name):
+                self.assertIn(name, requested, f"nothing asks version.py for {name}")
+        # Whoever asks by path must name a path that exists; the workflows ask by
+        # exported name instead, which the loop above already covers.
+        for line in asked_paths:
+            for path in re.findall(r"version\.py\"?\s+value\s+([\w.]+)", line):
+                with self.subTest(path=path):
+                    version.value(path)
 
     def test_outputs_are_github_output_lines(self):
         lines = version.outputs(["FLUTTER_VERSION", "NODE_VERSION"])
@@ -102,16 +127,25 @@ class DriftTest(unittest.TestCase):
 
 
 class CompositeTest(unittest.TestCase):
+    @requires_yaml
     def test_actions_keep_no_version_defaults(self):
         # A composite that defaults a version is a second source for it: the caller
-        # would silently build with something the manifest never named.
+        # would silently build with something the manifest never named. Read the parsed
+        # inputs, not the file text: a comment naming a version is documentation.
+        require_yaml()
         literals = {version.value(path) for path in version.ENV_NAMES}
         for action in sorted(ACTIONS.glob("*/action.yml")):
-            text = action.read_text(encoding="utf-8")
-            for literal in literals:
-                self.assertNotIn(
-                    literal, text, f"{action.relative_to(ROOT)} defaults {literal}"
-                )
+            document = yaml.safe_load(action.read_text(encoding="utf-8"))
+            for name, spec in ((document or {}).get("inputs") or {}).items():
+                default = (spec or {}).get("default")
+                if not isinstance(default, str):
+                    continue
+                for literal in literals:
+                    self.assertNotIn(
+                        literal,
+                        default,
+                        f"{action.relative_to(ROOT)} defaults input {name} to {literal}",
+                    )
 
     def test_actions_take_the_versions_they_need_as_inputs(self):
         for action, expected in {

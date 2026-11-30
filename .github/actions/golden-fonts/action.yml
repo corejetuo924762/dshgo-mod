@@ -19,11 +19,6 @@ inputs:
     description: sha256 of NotoColorEmoji.ttf at that tag
     required: true
 
-outputs:
-  cache-hit:
-    description: Whether the fonts were already restored
-    value: ${{ steps.fonts.outputs.cache-hit }}
-
 runs:
   using: composite
   steps:

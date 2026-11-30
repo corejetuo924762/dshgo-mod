@@ -56,8 +56,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The private HAP build passes its own source_sha; the repository that sha
-          # lives in is a variable, because this checkout is not that repository.
-          repository: ${{ inputs.source_sha && vars.DSH_REPO_SLUG || github.repository }}
+          # lives in is its own variable -- a different question from which repository
+          # a gate guards, and the two would otherwise have to share one value.
+          repository: ${{ inputs.source_sha && vars.DSH_SOURCE_REPO || github.repository }}
           ref: ${{ inputs.source_sha || '' }}
           persist-credentials: false
 

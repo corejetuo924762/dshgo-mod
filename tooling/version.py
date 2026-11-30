@@ -29,7 +29,7 @@ VERSIONS = ROOT / "tooling" / "versions.json"
 ENV_NAMES = {
     "flutter.version": "FLUTTER_VERSION",
     "flutter.archives.macosArm64Sha256": "FLUTTER_SHA256",
-    "flutter.archives.linuxX64Sha256": "FLUTTER_LINUX_SHA256",
+
     "node.version": "NODE_VERSION",
     "gradle.version": "GRADLE_VERSION",
     "noto.cjkVersion": "NOTO_CJK_VERSION",
@@ -38,6 +38,9 @@ ENV_NAMES = {
     "alpineRootfs.fileName": "ALPINE_ROOTFS_FILE",
     "alpineRootfs.sha256": "ALPINE_ROOTFS_SHA256",
     "ndk.version": "NDK_VERSION",
+    "ndk.archiveUrl": "NDK_ARCHIVE_URL",
+    "ndk.archiveSha1": "NDK_ARCHIVE_SHA1",
+    "ndk.archiveRoot": "NDK_ARCHIVE_ROOT",
 }
 
 # The NDK is pinned next to the code that compiles against it, not here:
@@ -46,12 +49,10 @@ ENV_NAMES = {
 NDK_SOURCE = ROOT / "runtime" / "tawcroot" / "source.json"
 
 WORKFLOWS = ROOT / ".github" / "workflows"
-# Files that legitimately spell a version out: this manifest, and the toolchain
-# script a developer runs on a workstation (it has no checkout to read from at the
-# moment it decides whether Flutter is already installed).
+# Files that legitimately spell a version out: only the manifest itself. The
+# workstation toolchain script reads it too, rather than carrying its own copy.
 EXEMPT = {
     ROOT / "tooling" / "versions.json",
-    ROOT / "tooling" / "setup-toolchain.sh",
 }
 
 
@@ -59,11 +60,22 @@ def load() -> dict:
     return json.loads(VERSIONS.read_text(encoding="utf-8"))
 
 
+# Keys that live in runtime/tawcroot/source.json rather than in the manifest above,
+# because the version and the archive it comes from belong to whatever compiles
+# against them. Splitting them across two files is how the archive ends up a
+# different NDK than the one the version names.
+NDK_KEYS = {
+    "ndk.version": "ndkVersion",
+    "ndk.archiveUrl": "ndkArchiveUrl",
+    "ndk.archiveSha1": "ndkArchiveSha1",
+    "ndk.archiveRoot": "ndkArchiveRoot",
+}
+
+
 def value(path: str) -> str:
-    if path == "ndk.version":
-        # Read on demand: the NDK's pin lives with what builds against it.
+    if path in NDK_KEYS:
         source = json.loads(NDK_SOURCE.read_text(encoding="utf-8"))
-        return source["ndkVersion"]
+        return source[NDK_KEYS[path]]
     node = load()
     for part in path.split("."):
         if not isinstance(node, dict) or part not in node:

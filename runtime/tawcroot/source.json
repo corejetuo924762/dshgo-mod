@@ -6,6 +6,9 @@
   "archiveSha256": "74487243bde86c303e786e79cd4a13e98c3279cae4ab7725dcf5fa51c0b530c1",
   "archiveRoot": "tawc-a49a4075228f4801dadc1eee584aed33fe8ea4ce",
   "ndkVersion": "28.2.13676358",
+  "ndkArchiveUrl": "https://dl.google.com/android/repository/android-ndk-r28c-linux.zip",
+  "ndkArchiveSha1": "a7b54a5de87fecd125a17d54f73c446199e72a64",
+  "ndkArchiveRoot": "android-ndk-r28c",
   "androidApi": 29,
   "patches": [
     "bind-aware-oracle.diff",

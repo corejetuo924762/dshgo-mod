@@ -23,17 +23,19 @@ jobs:
       # repository does not exist under either owner. A missing one is not an error
       # here -- this workflow stays inactive until someone creates the repository and
       # fills both in, exactly as its disabled_manually state already says.
+      # DSH_GUARDED_REPO is the repository this workflow belongs to; it is not the same
+      # variable ohos-compile reads, which names where a source commit is fetched from.
       - name: Decide whether this repository queues builds at all
         id: applies
         env:
-          DSH_REPO_SLUG: ${{ vars.DSH_REPO_SLUG }}
+          DSH_GUARDED_REPO: ${{ vars.DSH_GUARDED_REPO }}
           DSH_OHOS_BUILD_REPO: ${{ vars.DSH_OHOS_BUILD_REPO }}
         run: |
-          if [ -z "${DSH_REPO_SLUG}" ] || [ -z "${DSH_OHOS_BUILD_REPO}" ]; then
-            echo "::notice::DSH_REPO_SLUG and DSH_OHOS_BUILD_REPO are not both set; the HarmonyOS release queue is inactive"
+          if [ -z "${DSH_GUARDED_REPO}" ] || [ -z "${DSH_OHOS_BUILD_REPO}" ]; then
+            echo "::notice::DSH_GUARDED_REPO and DSH_OHOS_BUILD_REPO are not both set; the HarmonyOS release queue is inactive"
             echo "active=false" >> "$GITHUB_OUTPUT"
-          elif [ "${DSH_REPO_SLUG}" != "${{ github.repository }}" ]; then
-            echo "::notice::this repository is not ${DSH_REPO_SLUG}; the HarmonyOS release queue is inactive here"
+          elif [ "${DSH_GUARDED_REPO}" != "${{ github.repository }}" ]; then
+            echo "::notice::this repository is not ${DSH_GUARDED_REPO}; the HarmonyOS release queue is inactive here"
             echo "active=false" >> "$GITHUB_OUTPUT"
           else
             echo "active=true" >> "$GITHUB_OUTPUT"
