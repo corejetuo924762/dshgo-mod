@@ -56,12 +56,16 @@ run id + 提交 SHA + 事件（pull_request / push / workflow_dispatch）+ job �
 |---|---|---|---|---|---|---|
 | 组 | PR | run id | 提交 SHA | 事件 | job 名 | 结论 |
 |---|---|---|---|---|---|---|
-| 第一组 | 集成分支 ci/cicd-spec-37（未开 PR） | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
-| 第二组 | 同上 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
-| 第三组 | 同上 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
-| 第四组 | 同上 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 第一组 | 集成分支 ci/cicd-spec-37（未开 PR） | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+| 第二组 | 同上 | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+| 第三组 | 同上 | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+| 第四组 | 同上 | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+> 取证说明：本规格的五张票合在集成分支 `ci/cicd-spec-37` 上，没有逐组开 PR；`#38` 的「本改动 PR 的 CI run 绿」因此以集成分支上的实跑代替。上表取分支末次提交 `f15a271b2688d60125a134d5eb0972d368043907` 上的 run 46413656128：attempt 1，14 个 job 全 success，无重跑。
+>
+> 过程记录：同一轮工作里 run 46407775560 attempt 1 曾红在 `Android compile check`，日志为 `repo.maven.apache.org` 返回 **HTTP 429 Too Many Requests**（外部仓库限流，与改动无关；同 SHA 的 `main` 对照 run 46398930560 该 job 为 success），`gh run rerun --failed` 的 attempt 2 全绿。
+>
+> **已知缺口**：`#38` 的 bundle 失败化写在一个 `if: github.event_name == 'pull_request'` 的步骤里。上面这些 run 都是 `workflow_dispatch`，走的是 main 的逐文件路径，**bundle 判定分支没有在 Actions 上被执行过**。要闭合它，需要在 `pull_request` 事件下跑一次 CI（即真的开一个 PR），并做一次人为失败注入演示。
 
-> 取证说明：本规格的五张票合在集成分支 `ci/cicd-spec-37` 上，没有逐组开 PR；`#38` 的「本改动 PR 的 CI run 绿」因此以集成分支上的实跑代替。run 46407775560（attempt 1）曾红于 `Android compile check`，日志为 `repo.maven.apache.org` 返回 **HTTP 429 Too Many Requests**（外部仓库限流，与改动无关；同 SHA 的 `main` 对照 run 46398930560 该 job 为 success）。`gh run rerun --failed` 的 **attempt 2** 全绿，上表取 attempt 2。
 
 ## 台账三：发布链（dispatch → draft → 回验）
 

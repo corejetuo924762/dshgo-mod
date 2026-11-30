@@ -56,12 +56,16 @@ Criterion: the `pull_request` run on that PR's last commit, with `CI OK` at `suc
 |---|---|---|---|---|---|---|
 | Group | PR | run id | commit SHA | event | job name | conclusion |
 |---|---|---|---|---|---|---|
-| 1 | integration branch ci/cicd-spec-37 (no PR opened) | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
-| 2 | same | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
-| 3 | same | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
-| 4 | same | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 1 | integration branch ci/cicd-spec-37 (no PR opened) | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+| 2 | same | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+| 3 | same | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+| 4 | same | 46413656128 | f15a271b2688d60125a134d5eb0972d368043907 | workflow_dispatch | CI OK | success |
+> Where this comes from: the five tickets merged into the integration branch `ci/cicd-spec-37` without a per-group PR, so #38's "the PR of this change runs green" is evidenced by a run on the integration branch instead. The table cites run 46413656128 at the branch's last commit `f15a271b2688d60125a134d5eb0972d368043907`: attempt 1, all 14 jobs `success`, no re-run.
+>
+> History: in the same piece of work, run 46407775560 attempt 1 went red on `Android compile check`; the log is `repo.maven.apache.org` answering **HTTP 429 Too Many Requests** (upstream repository rate limiting, unrelated to the change; the same job is `success` in the `main` control run 46398930560), and `gh run rerun --failed` attempt 2 is fully green.
+>
+> **Known gap**: #38's bundle hardening lives in a step guarded by `if: github.event_name == 'pull_request'`. Every run above is a `workflow_dispatch`, which takes main's file-by-file path, so **the bundle verdict has never executed on Actions**. Closing it needs one CI run under `pull_request` (a real PR) plus one deliberate-failure demonstration.
 
-> Where this comes from: the five tickets merged into the integration branch `ci/cicd-spec-37` without a per-group PR, so #38's "the PR of this change runs green" is evidenced by a run on the integration branch instead. Run 46407775560 (attempt 1) went red on `Android compile check`: the log is `repo.maven.apache.org` answering **HTTP 429 Too Many Requests** (upstream repository rate limiting, unrelated to the change; the same job is `success` in the `main` control run 46398930560). `gh run rerun --failed` **attempt 2** is fully green, and the table above cites attempt 2.
 
 ## Ledger 3: the release chain (dispatch, draft, re-check)
 
