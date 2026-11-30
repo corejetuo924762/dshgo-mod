@@ -17,8 +17,15 @@
 ///   replaces the public GitHub accelerator list (empty string = none).
 library;
 
-/// GitHub repository the releases live in.
+/// GitHub repository the releases live in (the update feed's home).
 const updateRepo = 'corejetuo924762/dshgo-mod';
+
+/// The project's own page, which is what a person is pointed at: a share
+/// card's QR code and footer, and the star prompt. That is the upstream
+/// repository the app comes from, not wherever its releases happen to be
+/// hosted today: the people who wrote it are who a shared card credits, and a
+/// star belongs on the project, not on a redistribution of it.
+const projectRepo = 'ccch1mneyyy/dsh-go';
 
 /// `releases/latest` of the REST API: tag, notes, assets with sizes and
 /// SHA-256 digests. Unauthenticated: 60 requests per hour per IP.
