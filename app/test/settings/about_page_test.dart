@@ -142,7 +142,9 @@ void main() {
   testWidgets('the separate project star still opens the repository', (tester) async {
     await pump(tester);
     await tap(tester, 'settings-star');
-    expect(opened.map((uri) => uri.toString()), ['https://github.com/corejetuo924762/dshgo-mod']);
+    // The project a person stars is the upstream repository, not the host of
+    // this build's release feed (updateRepo): the two are different constants.
+    expect(opened.map((uri) => uri.toString()), ['https://github.com/ccch1mneyyy/dsh-go']);
     expect(store.writes.last.finished, isTrue);
   });
 
