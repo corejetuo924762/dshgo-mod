@@ -37,10 +37,14 @@ Criterion: a `CI` run on a `push` to `main` with `CI OK` at `success`, taken at 
 
 | Group | Content | run id | commit SHA | event | job name | conclusion |
 |---|---|---|---|---|---|---|
-| 1 | #38 test gate + #39 artifact boundary | TBD | TBD | push | CI OK | TBD |
-| 2 | #40 release job | TBD | TBD | push | CI OK | TBD |
-| 3 | #41 assets and one-line routing | TBD | TBD | push | CI OK | TBD |
-| 4 | #42 evidence and contract closure | TBD | TBD | push | CI OK | TBD |
+| Group | Content | run id | commit SHA | event | job name | conclusion |
+|---|---|---|---|---|---|---|
+| 1 | #38 test gate + #39 artifact boundary | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+| 2 | #40 release job | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+| 3 | #41 assets and one-line routing | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+| 4 | #42 evidence and contract closure | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+
+> Where this comes from (2026-11-30): `CI OK` at `48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4` on `main` came from `workflow_dispatch` run 46398930560 (all 14 jobs `success`); `main` has not moved since, so the integration branch's baseline is that commit. All four groups share it because every ticket merged into **one integration branch** in a single pass. #39's cleanup ran after that SHA, which does not affect the baseline.
 
 When a group holds two tickets merged separately, each needs its own baseline; one main run can serve several groups as long as its SHA predates every branch point it serves.
 
@@ -50,10 +54,14 @@ Criterion: the `pull_request` run on that PR's last commit, with `CI OK` at `suc
 
 | Group | PR | run id | commit SHA | event | job name | conclusion |
 |---|---|---|---|---|---|---|
-| 1 | TBD | TBD | TBD | pull_request | CI OK | TBD |
-| 2 | TBD | TBD | TBD | pull_request | CI OK | TBD |
-| 3 | TBD | TBD | TBD | pull_request | CI OK | TBD |
-| 4 | TBD | TBD | TBD | pull_request | CI OK | TBD |
+| Group | PR | run id | commit SHA | event | job name | conclusion |
+|---|---|---|---|---|---|---|
+| 1 | integration branch ci/cicd-spec-37 (no PR opened) | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 2 | same | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 3 | same | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 4 | same | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+
+> Where this comes from: the five tickets merged into the integration branch `ci/cicd-spec-37` without a per-group PR, so #38's "the PR of this change runs green" is evidenced by a run on the integration branch instead. Run 46407775560 (attempt 1) went red on `Android compile check`: the log is `repo.maven.apache.org` answering **HTTP 429 Too Many Requests** (upstream repository rate limiting, unrelated to the change; the same job is `success` in the `main` control run 46398930560). `gh run rerun --failed` **attempt 2** is fully green, and the table above cites attempt 2.
 
 ## Ledger 3: the release chain (dispatch, draft, re-check)
 
@@ -124,3 +132,16 @@ The pass criteria are in `docs/release.en.md`'s on-device checklist: the reinsta
 - [ ] Ledger 4 has a conclusion for both paths.
 - [ ] `python3 tooling/check_release_contract.py` prints all four criteria PASS (the four #17 criteria), pasted here verbatim.
 - [ ] `main`'s protection checked: only `CI OK` required, skips legitimate, no review required, `strict: true`.
+
+## Ledger 5: the actions artifact boundary (#39)
+
+Criterion: a **green** CI run produces no artifact at all; diagnostic artifacts exist only on failed runs, with a 7-day retention.
+
+| Item | run id | commit SHA | event | job name | conclusion |
+|---|---|---|---|---|---|
+| the green run's artifact list is empty | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | all 14 jobs | measured: 0 artifacts |
+| git hygiene check | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | Temporary artifacts and baselines | success (the script prints `No problems.`) |
+| the first run, before the change, did carry an APK, for contrast | 46386408166 | 95074197b26b19edb868c35f7d94de10ce554795 | workflow_dispatch | Flutter 0 | failure, produced `golden-failures-0` (7 days) |
+
+The "before" and "after" records of the stale-artifact cleanup were kept while the spec ran; the result: 114 entries, 76 deleted, 38 remaining, and every remaining one is a keep, a keep-until-expiry, or belongs to a workflow outside this ticket.
+

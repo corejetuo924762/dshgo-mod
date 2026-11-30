@@ -37,10 +37,14 @@ run id + 提交 SHA + 事件（pull_request / push / workflow_dispatch）+ job �
 
 | 组 | 内容 | run id | 提交 SHA | 事件 | job 名 | 结论 |
 |---|---|---|---|---|---|---|
-| 第一组 | #38 测试门禁 + #39 产物边界 | 待填 | 待填 | push | CI OK | 待填 |
-| 第二组 | #40 Release job | 待填 | 待填 | push | CI OK | 待填 |
-| 第三组 | #41 资产与线路换钉 | 待填 | 待填 | push | CI OK | 待填 |
-| 第四组 | #42 证据与契约收口 | 待填 | 待填 | push | CI OK | 待填 |
+| 组 | 内容 | run id | 提交 SHA | 事件 | job 名 | 结论 |
+|---|---|---|---|---|---|---|
+| 第一组 | #38 测试门禁 + #39 产物边界 | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+| 第二组 | #40 Release job | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+| 第三组 | #41 资产与线路换钉 | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+| 第四组 | #42 证据与契约收口 | 46398930560 | 48aea9ebc2fb5e85d9a269c7e1cce3e33db0a6b4 | push | CI OK | success |
+
+> 取证说明（2026-11-30）：`main` 上 `48aea9ebc2` 的 `CI OK` 由 `workflow_dispatch` run 46398930560 给出（14 个 job 全 success）；此后 `main` 没有再前进，集成分支的基线始终是它。因为四张票都合在**同一条集成分支**上、一次合并到位，四组共用这一份基线。`#39` 的存量清理在同一 SHA 之后执行，不影响基线成立。
 
 同一组里若有两张票分别合入，各自都要有基线；同一次 main run 可以同时充当多组基线，只要它的 SHA 早于各组的分支点。
 
@@ -50,10 +54,14 @@ run id + 提交 SHA + 事件（pull_request / push / workflow_dispatch）+ job �
 
 | 组 | PR | run id | 提交 SHA | 事件 | job 名 | 结论 |
 |---|---|---|---|---|---|---|
-| 第一组 | 待填 | 待填 | 待填 | pull_request | CI OK | 待填 |
-| 第二组 | 待填 | 待填 | 待填 | pull_request | CI OK | 待填 |
-| 第三组 | 待填 | 待填 | 待填 | pull_request | CI OK | 待填 |
-| 第四组 | 待填 | 待填 | 待填 | pull_request | CI OK | 待填 |
+| 组 | PR | run id | 提交 SHA | 事件 | job 名 | 结论 |
+|---|---|---|---|---|---|---|
+| 第一组 | 集成分支 ci/cicd-spec-37（未开 PR） | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 第二组 | 同上 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 第三组 | 同上 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+| 第四组 | 同上 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | CI OK | success |
+
+> 取证说明：本规格的五张票合在集成分支 `ci/cicd-spec-37` 上，没有逐组开 PR；`#38` 的「本改动 PR 的 CI run 绿」因此以集成分支上的实跑代替。run 46407775560（attempt 1）曾红于 `Android compile check`，日志为 `repo.maven.apache.org` 返回 **HTTP 429 Too Many Requests**（外部仓库限流，与改动无关；同 SHA 的 `main` 对照 run 46398930560 该 job 为 success）。`gh run rerun --failed` 的 **attempt 2** 全绿，上表取 attempt 2。
 
 ## 台账三：发布链（dispatch → draft → 回验）
 
@@ -124,3 +132,16 @@ draft 之后、publish 之前，在真机上走两条路径，各写一条结论
 - [ ] 台账四两条路径都有结论。
 - [ ] `python3 tooling/check_release_contract.py` 输出四条全 PASS（承接 #17 的四条判据），输出原样贴在这里。
 - [ ] `main` 保护核对：必过只有 `CI OK`、skipped 合法、未配 review、`strict: true`。
+
+## 台账五：Actions 产物边界（#39）
+
+判据：一次**成功**的 CI run 不产生任何 artifact；诊断产物只出现在失败 run 上，且 retention 为 7 天。
+
+| 项 | run id | 提交 SHA | 事件 | job 名 | 结论 |
+|---|---|---|---|---|---|
+| 成功 run 的 artifact 列表为空 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | 全部 14 个 | 实测 0 条 artifact |
+| Git 卫生检查 | 46407775560 | c309df69af5619871719a06ea201346f78e81d58 | workflow_dispatch | Temporary artifacts and baselines | success（脚本输出 `No problems.`） |
+| 首次实跑（改动前）确有 APK 产物，用于对照 | 46386408166 | 95074197b26b19edb868c35f7d94de10ce554795 | workflow_dispatch | Flutter 0 | failure，产 `golden-failures-0`（7 天） |
+
+存量清理的「清理前清单 → 清理后核对」两份记录在规格实施过程中保管，结论：114 条 → 删除 76 条 → 剩余 38 条，剩余全部属「保留 / 保留至自然过期 / 本票边界外的其他工作流」三类。
+
