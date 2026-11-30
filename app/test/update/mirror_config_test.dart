@@ -49,6 +49,13 @@ void main() {
       expect(updateDownloadOrigin, isEmpty);
     });
 
+    // The update feed and the page a person is pointed at are two things: this
+    // app's releases moved, and the project a share card credits did not.
+    test('the project page is the upstream repository, not the release host', () {
+      expect(projectRepo, 'ccch1mneyyy/dsh-go');
+      expect(projectRepo, isNot(updateRepo));
+    });
+
     test('the shipped configuration (no token in tests) is the same', () {
       final shipped = defaultUpdateSources();
       expect(shipped.channel, isNull);
