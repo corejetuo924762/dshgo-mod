@@ -144,4 +144,3 @@ Criterion: a **green** CI run produces no artifact at all; diagnostic artifacts 
 | the first run, before the change, did carry an APK, for contrast | 46386408166 | 95074197b26b19edb868c35f7d94de10ce554795 | workflow_dispatch | Flutter 0 | failure, produced `golden-failures-0` (7 days) |
 
 The "before" and "after" records of the stale-artifact cleanup were kept while the spec ran; the result: 114 entries, 76 deleted, 38 remaining, and every remaining one is a keep, a keep-until-expiry, or belongs to a workflow outside this ticket.
-
