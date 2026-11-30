@@ -268,34 +268,26 @@ jobs:
           python3 -I tooling/release_preflight.py apk --apk "$apk" --runtime-root runtime/out/arm64-v8a
       - name: "Preflight 3/3: R8 kept the JNI class definitions"
         run: python3 -I tooling/check_apk_jni.py app/build/app/outputs/flutter-apk/app-arm64-release.apk
-      # ---- #41 boundary ------------------------------------------------------
-      # Everything above produces a signed, preflighted APK. What turns it into the
-      # three assets is #41's step, and it goes in exactly here, between this comment
-      # and the check below:
-      #
-      #   1. cut the "## <version>" section out of docs/changelog.md into
-      #      "$RUNNER_TEMP/notes.md" (the version name is the release-version step output);
-      #   2. python3 tooling/release_assets.py --delta-from 0 --notes "$RUNNER_TEMP/notes.md"
-      #      which writes dsh-go-<version>-arm64.apk, SHA256SUMS and update.json to dist/.
-      #
-      # Nothing else in this job creates or edits those three files, and nothing
-      # below accepts an extra one. Until #41 lands, the directory does not exist,
-      # this step says whose step is missing, and the job stops before a draft.
-      - name: "#41 hook: assemble dist/ and the release notes"
-        env:
-          VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
+      # The one step that turns the signed, preflighted APK into the three release
+      # assets. tooling/release_assets.py cuts this version's "## <version>" section
+      # out of docs/changelog.md into $RUNNER_TEMP/notes.md, copies the arm64 APK to
+      # dist/dsh-go-<version>-arm64.apk and writes SHA256SUMS and update.json beside
+      # it; --delta-from 0 keeps the release path offline and patch-free. Nothing
+      # else in this job creates or edits those three files, and the step below
+      # proves the set is exactly those three with checksums and version intact.
+      - name: Assemble dist/ and the release notes
         run: |
-          if [ ! -d dist ]; then
-            echo "::error title=#41 owns this step::cut the '## $VERSION_NAME' section of docs/changelog.md to $RUNNER_TEMP/notes.md, then run: python3 tooling/release_assets.py --delta-from 0 --notes $RUNNER_TEMP/notes.md"
-            exit 1
-          fi
+          python3 tooling/release_assets.py --notes-from-changelog --notes-out "$RUNNER_TEMP/notes.md" --delta-from 0
           ls -l dist
       - name: Check dist/ holds exactly the three release assets
         env:
           VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
         run: python3 -I tooling/release_preflight.py assets --version "$VERSION_NAME"
-      # Draft only. A human reads the assets and the notes, then clicks publish;
-      # #41 adds the anonymous re-download check between this step and that click.
+      # Draft only. A human reads the assets and the notes, then clicks publish. The
+      # step after this one reads the draft back before that click can count: it
+      # downloads the assets the draft actually attached and compares them with
+      # dist/. A draft has no anonymous URL to fetch, which is why that step uses gh
+      # rather than curl (see its comment).
       - name: Create the draft release with the three assets
         env:
           TAG: ${{ steps.release-version.outputs.tag }}
@@ -308,6 +300,44 @@ jobs:
             --target "$GITHUB_SHA" --title "DSH Go $VERSION_NAME" --notes-file "$NOTES_FILE"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft \
             --jq '"draft=" + (.isDraft | tostring) + " " + .url'
+      # The draft is the only thing a publish can turn public, so the bytes it holds
+      # are the bytes that ship. Compare them with dist/ before anyone clicks publish.
+      #
+      # Why not an anonymous curl here: GitHub serves a draft and its assets only to
+      # a token that can read the repository. An unauthenticated GET of a draft asset
+      # URL answers 404, and /releases/latest/download/... never names a draft, so
+      # the public URLs a user will hit do not exist until the release is published.
+      # An anonymous check can only run after a human publishes; what this job can
+      # prove now is that the draft carries exactly dist/'s bytes.
+      #
+      # Read-only on purpose: gh release download and gh release view only. Nothing
+      # here writes to the API; a mismatch fails the job with the draft left in place
+      # for inspection and deletion.
+      - name: Re-download the draft's assets and compare them with dist/
+        env:
+          TAG: ${{ steps.release-version.outputs.tag }}
+        run: |
+          out="$RUNNER_TEMP/draft-assets"
+          rm -rf "$out"
+          mkdir -p "$out"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --dir "$out"
+          echo "dist/"
+          (cd dist && sha256sum -- * && stat -c '%n %s bytes' -- *)
+          echo "the draft"
+          (cd "$out" && sha256sum -- * && stat -c '%n %s bytes' -- *)
+          # Same names and digests; an extra or missing asset shows up in this diff.
+          (cd dist && sha256sum -- *) > "$RUNNER_TEMP/dist.sha256"
+          (cd "$out" && sha256sum -- *) > "$RUNNER_TEMP/draft.sha256"
+          diff -u "$RUNNER_TEMP/dist.sha256" "$RUNNER_TEMP/draft.sha256" || {
+            echo "::error title=draft assets differ::the draft does not hold the three files dist/ holds; nothing is published"
+            exit 1
+          }
+          # And byte for byte, so a matching digest list cannot hide a truncated file.
+          diff -r --no-dereference dist "$out" || {
+            echo "::error title=draft assets differ::a draft asset's bytes differ from dist/; nothing is published"
+            exit 1
+          }
+          echo "the draft holds dist/ byte for byte: $(ls -1 "$out" | tr '\n' ' ')"
       # Runs on failure too: the key and the keystore never outlive this job.
       - name: Remove the temporary key material
         if: always()
