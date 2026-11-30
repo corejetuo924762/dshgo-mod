@@ -34,6 +34,8 @@ jobs:
           persist-credentials: false
       - name: Read the versions this render uses
         id: versions
+        # This job runs in app/; the script is at the repository root.
+        working-directory: .
         run: python3 tooling/version.py outputs NODE_VERSION FLUTTER_VERSION NOTO_CJK_VERSION NOTO_EMOJI_VERSION NOTO_EMOJI_SHA256 >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

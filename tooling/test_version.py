@@ -15,9 +15,18 @@ import shlex
 import subprocess
 import unittest
 
-import yaml
+# The CI runner that discovers these tests installs only Pillow and numpy, so the
+# structural tests over workflows need PyYAML to be present and say so plainly when
+# it is not, rather than failing the whole module on import.
+try:
+    import yaml
+except ModuleNotFoundError:  # pragma: no cover - depends on the runner image
+    yaml = None
 
 import version
+
+
+requires_yaml = unittest.skipIf(yaml is None, "PyYAML is not installed here")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -131,6 +140,7 @@ class WorkflowTest(unittest.TestCase):
                     "env." + name, text, f"{workflow.name} reads env.{name}"
                 )
 
+    @requires_yaml
     def test_every_step_output_reference_has_its_step(self):
         # steps.<id>.outputs.<x> with no <id> step fails at run time, on a runner.
         for workflow in sorted(WORKFLOWS.glob("*.y*ml")):
@@ -141,6 +151,7 @@ class WorkflowTest(unittest.TestCase):
             declared = set(re.findall(r"(?m)^\s*(?:-\s+)?id: ([a-z0-9-]+)$", text))
             self.assertEqual(referenced - declared, set(), workflow.name)
 
+    @requires_yaml
     def test_a_job_that_reads_a_version_reads_the_manifest_itself(self):
         # A job that references steps.versions.outputs needs that step in its own
         # steps. Read the parsed document: a job reaches the step through an anchor
@@ -154,6 +165,7 @@ class WorkflowTest(unittest.TestCase):
                 ids = {step.get("id") for step in steps if isinstance(step, dict)}
                 self.assertIn("versions", ids, f"{workflow.name}:{name}")
 
+    @requires_yaml
     def test_every_workflow_command_runs(self):
         # The workflows call the CLI too, and a YAML line folding turned a backslash
         # continuation into an argument once: this runs each command as the runner

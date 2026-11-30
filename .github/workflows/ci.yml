@@ -68,6 +68,9 @@ jobs:
       - &versions
         name: Read the versions this job builds with
         id: versions
+        # Some jobs run in app/: the script is at the repository root, and the
+        # anchor carries this path to every job that uses it.
+        working-directory: .
         # One line, deliberately: a backslash is not a continuation in YAML and
         # reaches the shell as an argument of its own.
         run: python3 tooling/version.py outputs FLUTTER_VERSION NODE_VERSION GRADLE_VERSION NOTO_CJK_VERSION NOTO_EMOJI_VERSION NOTO_EMOJI_SHA256 >> "$GITHUB_OUTPUT"
@@ -86,7 +89,9 @@ jobs:
       - name: Python tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
+          # PyYAML reads the workflows: tooling/test_version.py fails a job that reaches
+          # a version step it does not have, which needs the parsed document.
+          "$RUNNER_TEMP/venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0 PyYAML==6.0.3
           for dir in tooling runtime/tests app/tool; do
             "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s "$dir" -p 'test_*.py'
           done
