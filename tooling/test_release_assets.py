@@ -1,5 +1,6 @@
-"""Tests for tooling/release_assets.py: the version checks, and the delta
-patches from earlier releases (with a fake gh and made-up APKs; no network).
+"""Tests for tooling/release_assets.py: the version checks, the release asset
+set, the changelog notes, and the delta patches from earlier releases (with a
+fake gh and made-up APKs; no network).
 
     python3 -m unittest discover -s tooling -p 'test_*.py'
 """
@@ -20,7 +21,18 @@ from unittest import mock
 
 import apk_delta
 from build_number import MAX_VERSION_CODE
-from release_assets import BADGING_RE, ReleaseError, check_abis, find_aapt2, patch_from, previous_releases, published_apk, release_build
+from release_assets import (
+    BADGING_RE,
+    ReleaseError,
+    changelog_notes,
+    check_abis,
+    find_aapt2,
+    main,
+    patch_from,
+    previous_releases,
+    published_apk,
+    release_build,
+)
 
 # Stands in for gh: `release list` prints $FAKE_RELEASES, `release download`
 # copies the asset files from $FAKE_ASSETS/<tag>/; every call goes to $FAKE_LOG.
@@ -28,7 +40,7 @@ FAKE_GH = """#!{python}
 import json, os, shutil, sys
 args = sys.argv[1:]
 open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
-assert args[:1] == ["release"] and args[args.index("--repo") + 1] == "ccch1mneyyy/dsh-go", args
+assert args[:1] == ["release"] and args[args.index("--repo") + 1] == "corejetuo924762/dshgo-mod", args
 if args[1] == "list":
     print(os.environ["FAKE_RELEASES"])
 elif args[1] == "download":
@@ -289,6 +301,132 @@ class PublishedTest(unittest.TestCase):
     def test_gh_failing_says_how_to_go_without(self):
         with self.assertRaisesRegex(ReleaseError, "--delta-from 0"):
             published_apk("v0.1.0", self.dir / "cache")
+
+
+CHANGELOG = """# 更新日志 · Changelog
+
+## 1.4.0 · 2026-11-25
+
+### 中文
+
+- 上一版
+
+### English
+
+- Previous
+
+## 1.4.1 · 2026-11-27
+
+### 中文
+
+- 本版中文
+
+### English
+
+- This release
+
+## 1.2.0 · 2026-11-18
+
+- 更早的版本
+"""
+
+
+class ChangelogNotesTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.changelog = self.dir / "changelog.md"
+        self.changelog.write_text(CHANGELOG, encoding="utf-8", newline="\n")
+
+    def test_the_section_between_its_heading_and_the_next_one(self):
+        expected = "### 中文\n\n- 本版中文\n\n### English\n\n- This release"
+        self.assertEqual(changelog_notes(self.changelog, "1.4.1"), expected)
+
+    def test_a_section_at_the_end_reaches_the_end_of_the_file(self):
+        self.assertEqual(changelog_notes(self.changelog, "1.2.0"), "- 更早的版本")
+
+    def test_a_missing_version_is_an_error(self):
+        with self.assertRaisesRegex(ReleaseError, r"no `## 1.5.0"):
+            changelog_notes(self.changelog, "1.5.0")
+
+    def test_a_missing_file_is_an_error(self):
+        with self.assertRaisesRegex(ReleaseError, "not found"):
+            changelog_notes(self.dir / "absent.md", "1.4.1")
+
+
+class ReleaseSetTest(unittest.TestCase):
+    """What the release path writes: the arm64 APK, SHA256SUMS, update.json."""
+
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.root = self.dir / "repo"
+        (self.root / "app").mkdir(parents=True)
+        (self.root / "docs").mkdir()
+        (self.root / "app" / "pubspec.yaml").write_text("version: 1.2.0+1\n", encoding="utf-8")
+        (self.root / "docs" / "changelog.md").write_text(
+            "## 1.2.0 · 2026-11-18\n\n### 中文\n\n- 中文一\n\n### English\n\n- English one\n",
+            encoding="utf-8",
+        )
+        self.apk = apk(self.dir / "app-arm64-release.apk", 7)
+        self.out = self.dir / "dist"
+        self.patch_modules()
+
+    def patch_modules(self):
+        self.patchers = [
+            mock.patch("release_assets.ROOT", self.root),
+            mock.patch("release_assets.find_aapt2", return_value="aapt2"),
+            mock.patch("release_assets.apk_version", return_value=("1.2.0", 10251234)),
+            mock.patch("release_assets.check_apk_jni"),
+        ]
+        for patcher in self.patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_main(self, *extra):
+        # No network in tests: patches are the delta tests' business.
+        argv = ["release_assets.py", "--version", "1.2.0+10251234", "--out", str(self.out),
+                "--delta-from", "0", *extra, f"arm64={self.apk}"]
+        with mock.patch.object(sys, "argv", argv):
+            main()
+
+    def test_the_release_path_writes_exactly_three_files(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.run_main("--notes-from-changelog")
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), [
+            "SHA256SUMS", "dsh-go-1.2.0-arm64.apk", "update.json",
+        ])
+        manifest = json.loads((self.out / "update.json").read_text(encoding="utf-8"))
+        self.assertNotIn("patches", manifest)
+        self.assertEqual(manifest["page"], "https://github.com/corejetuo924762/dshgo-mod/releases/tag/v1.2.0")
+        self.assertEqual(manifest["notes"], "### 中文\n\n- 中文一\n\n### English\n\n- English one")
+        self.assertEqual(list(manifest["assets"]), ["arm64"])
+        sums = (self.out / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(sums), 1)
+        self.assertRegex(sums[0], r"^[0-9a-f]{64}  dsh-go-1\.2\.0-arm64\.apk$")
+
+    def test_notes_out_writes_the_same_text_for_the_release_body(self):
+        notes = self.dir / "notes.md"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.run_main("--notes-from-changelog", "--notes-out", str(notes))
+        self.assertEqual(
+            notes.read_text(encoding="utf-8"),
+            "### 中文\n\n- 中文一\n\n### English\n\n- English one\n",
+        )
+
+    def test_no_delta_means_no_network_and_no_patch(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.run_main("--delta-from", "0")
+        manifest = json.loads((self.out / "update.json").read_text(encoding="utf-8"))
+        self.assertNotIn("patches", manifest)
+        self.assertFalse(any(p.suffix == ".dshdelta" for p in self.out.iterdir()))
+
+    def test_notes_and_notes_from_changelog_are_alternatives(self):
+        notes = self.dir / "notes.md"
+        notes.write_text("notes", encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_main("--notes", str(notes), "--notes-from-changelog")
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":

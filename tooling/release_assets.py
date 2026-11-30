@@ -3,22 +3,28 @@
 
 Takes the version name from app/pubspec.yaml and the build number from the
 APKs themselves (aapt2), copies them to dist/ under their release names, and
-writes SHA256SUMS and update.json next to them. The default release contains
-arm64 only; explicit flavor inputs remain available for local testing. Build
-with `tooling/build-apk.sh` first. Explicit multiple inputs must share a build number.
+writes SHA256SUMS and update.json next to them. A release is exactly three
+files: the arm64 APK, SHA256SUMS and update.json. Build with
+`tooling/build-apk.sh` first. Explicit multiple inputs must share a build
+number and are a local option only; a release ships arm64 alone.
 
-It also makes delta patches (tooling/apk_delta.py, docs/design/delta-update.md)
-from the arm64 APKs of the last --delta-from releases on GitHub (fetched with
-`gh`, kept in ~/.cache/dshgo-release/apk/, checked against their SHA256SUMS),
-and keeps those under 60 % of the new APK: in dist/, SHA256SUMS and update.json's
-`patches`.
+Delta patches (tooling/apk_delta.py, docs/design/delta-update.md) belong to
+local and self-hosted builds. `--delta-from N` makes patches from the arm64
+APKs of the N newest releases on GitHub (fetched with `gh`, kept in
+~/.cache/dshgo-release/apk/, checked against their SHA256SUMS) and keeps
+those under 60 % of the new APK, in dist/, SHA256SUMS and update.json's
+`patches`. The release path passes `--delta-from 0`: no patch files, and no
+`patches` in SHA256SUMS or update.json.
 
-    python3 tooling/release_assets.py --notes notes.md
-    python3 tooling/release_assets.py --notes notes.md --base-url https://cdn.example.com/dsh/1.2.0/
+    python3 tooling/release_assets.py --notes-from-changelog
+    python3 tooling/release_assets.py --notes notes.md --delta-from 2
     python3 tooling/release_assets.py --delta-from 0        no patches, no network
 
---base-url makes update.json point at your own host (self-hosted feed); without
-it the app derives GitHub download URLs from the tag and asset names.
+--notes-from-changelog takes this version's `## X.Y.Z · date` section of
+docs/changelog.md, verbatim; a missing section stops the run. --notes-out also
+writes that text to a file, ready for the Release body. --base-url makes
+update.json point at your own host (self-hosted feed); without it the app
+derives GitHub download URLs from the tag and asset names.
 """
 
 import argparse
@@ -40,8 +46,9 @@ from build_number import MAX_VERSION_CODE, decode
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLAVORS = ("arm64", "x64")
 FLAVOR_ABI = {"arm64": "arm64-v8a", "x64": "x86_64"}
-REPO = "ccch1mneyyy/dsh-go"
+REPO = "corejetuo924762/dshgo-mod"
 VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\+(\d+))?$")
+CHANGELOG_HEADING_RE = re.compile(r"^## (\S+)(?: · .*)?$")
 BADGING_RE = re.compile(r"^package: .*?\bversionCode='(\d*)' versionName='([^']*)'", re.MULTILINE)
 CACHE = pathlib.Path.home() / ".cache" / "dshgo-release" / "apk"
 # A patch this big saves too little to be worth a second download path.
@@ -65,6 +72,27 @@ def pubspec_version() -> str:
     if not match:
         sys.exit("version: not found in app/pubspec.yaml")
     return match.group(1)
+
+
+def changelog_notes(path: pathlib.Path, version: str) -> str:
+    """The body of [version]'s section in [path], verbatim.
+
+    A section runs from `## <version> · <date>` to the next `## ` heading (or
+    the end of the file). Its leading and trailing blank lines are not part of
+    the body; every other byte is kept as written.
+    """
+    if not path.is_file():
+        raise ReleaseError(f"{path} not found")
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        match = CHANGELOG_HEADING_RE.match(line.rstrip("\r\n"))
+        if match and match.group(1) == version:
+            start = i + 1
+            break
+    else:
+        raise ReleaseError(f"{path} has no `## {version} · <date>` section")
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "".join(lines[start:end]).strip("\r\n")
 
 
 def find_aapt2() -> str | None:
@@ -209,6 +237,16 @@ def main() -> None:
         "a +build given here must match them.",
     )
     parser.add_argument("--notes", type=pathlib.Path, help="Markdown release notes (shown in the app)")
+    parser.add_argument(
+        "--notes-from-changelog",
+        action="store_true",
+        help="take the notes, verbatim, from this version's section of docs/changelog.md",
+    )
+    parser.add_argument(
+        "--notes-out",
+        type=pathlib.Path,
+        help="also write the notes to this file (the Release body can use it as --notes-file)",
+    )
     parser.add_argument("--out", type=pathlib.Path, default=ROOT / "dist")
     parser.add_argument("--base-url", help="absolute or relative URL prefix for the APKs in update.json")
     parser.add_argument(
@@ -216,7 +254,8 @@ def main() -> None:
         type=int,
         default=3,
         metavar="N",
-        help="patches from the arm64 APKs of the N newest releases on GitHub (default 3; 0: none)",
+        help="local/self-hosted only: patches from the arm64 APKs of the N newest releases on GitHub "
+        "(default 3; 0: none, which is what the release path passes)",
     )
     parser.add_argument(
         "apks",
@@ -233,6 +272,21 @@ def main() -> None:
     name = match.group(1)
     # pubspec's +N is a placeholder; only an explicit --version's +N is an expectation.
     expected = int(match.group(2)) if args.version and match.group(2) else None
+
+    if args.notes and args.notes_from_changelog:
+        sys.exit("--notes and --notes-from-changelog are alternatives")
+    notes = ""
+    if args.notes:
+        notes = args.notes.read_text(encoding="utf-8").strip()
+    elif args.notes_from_changelog:
+        try:
+            notes = changelog_notes(ROOT / "docs" / "changelog.md", name)
+        except ReleaseError as e:
+            sys.exit(str(e))
+    if args.notes_out:
+        if not notes:
+            sys.exit("--notes-out needs --notes or --notes-from-changelog")
+        args.notes_out.write_text(notes + "\n", encoding="utf-8", newline="\n")
 
     sources = {}
     for item in args.apks:
@@ -295,7 +349,7 @@ def main() -> None:
         "tag": tag,
         "title": f"DSH Go {name}",
         "publishedAt": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-        "notes": args.notes.read_text(encoding="utf-8").strip() if args.notes else "",
+        "notes": notes,
         "page": f"https://github.com/{REPO}/releases/tag/{tag}",
         "assets": assets,
     }
@@ -312,8 +366,8 @@ def main() -> None:
     for line in sums:
         print("  " + line)
     print("  update.json")
-    notes = f" --notes-file {args.notes}" if args.notes else ""
-    print(f"\ngh release create {tag} {args.out}/* --repo {REPO} --title 'DSH Go {name}'{notes}")
+    notes_arg = f" --notes-file {args.notes_out or args.notes}" if (args.notes_out or args.notes) else ""
+    print(f"\ngh release create {tag} {args.out}/* --repo {REPO} --title 'DSH Go {name}'{notes_arg}")
 
 
 if __name__ == "__main__":

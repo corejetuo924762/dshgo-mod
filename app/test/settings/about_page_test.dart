@@ -142,7 +142,7 @@ void main() {
   testWidgets('the separate project star still opens the repository', (tester) async {
     await pump(tester);
     await tap(tester, 'settings-star');
-    expect(opened.map((uri) => uri.toString()), ['https://github.com/ccch1mneyyy/dsh-go']);
+    expect(opened.map((uri) => uri.toString()), ['https://github.com/corejetuo924762/dshgo-mod']);
     expect(store.writes.last.finished, isTrue);
   });
 
