@@ -11,6 +11,7 @@ nothing reads.
 import json
 import pathlib
 import re
+import shlex
 import subprocess
 import unittest
 
@@ -152,6 +153,36 @@ class WorkflowTest(unittest.TestCase):
                     continue
                 ids = {step.get("id") for step in steps if isinstance(step, dict)}
                 self.assertIn("versions", ids, f"{workflow.name}:{name}")
+
+    def test_every_workflow_command_runs(self):
+        # The workflows call the CLI too, and a YAML line folding turned a backslash
+        # continuation into an argument once: this runs each command as the runner
+        # would, so the same mistake cannot reach a pull request again.
+        for workflow in sorted(WORKFLOWS.glob("*.y*ml")):
+            document = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+            for name, job in (document.get("jobs") or {}).items():
+                for step in job.get("steps") or []:
+                    if not isinstance(step, dict):
+                        continue
+                    run = step.get("run") or ""
+                    commands = [
+                        line.split(">>")[0].strip()
+                        for line in run.splitlines()
+                        if "version.py outputs" in line
+                    ]
+                    for command in commands:
+                        result = subprocess.run(
+                            shlex.split(command),
+                            cwd=ROOT,
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        self.assertEqual(
+                            result.returncode,
+                            0,
+                            f"{workflow.name}:{name}: {command}\n{result.stderr}",
+                        )
 
     def test_the_cli_runs(self):
         result = subprocess.run(

@@ -132,8 +132,7 @@ jobs:
             !/app/test/**/goldens/*.png
       - name: Read the versions this job uses
         id: versions
-        run: python3 tooling/version.py outputs FLUTTER_VERSION FLUTTER_SHA256 ALPINE_ROOTFS_FILE \
-          ALPINE_ROOTFS_SHA256 >> "$GITHUB_OUTPUT"
+        run: python3 tooling/version.py outputs FLUTTER_VERSION FLUTTER_SHA256 ALPINE_ROOTFS_FILE ALPINE_ROOTFS_SHA256 >> "$GITHUB_OUTPUT"
 
       # The phone runner's Rust library takes six minutes to build for its three targets, and
       # what it is built from rarely changes: kept under the hash of those inputs. With the
