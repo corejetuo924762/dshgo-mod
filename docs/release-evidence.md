@@ -65,7 +65,9 @@ run id + 提交 SHA + 事件（pull_request / push / workflow_dispatch）+ job �
 >
 > 过程记录：`workflow_dispatch` 的 run 46413656128（`f15a271b26`）14 job 全绿、artifact 0 条，作为 main 逐文件路径的对照；更早 run 46407775560 attempt 1 曾红在 `Android compile check`，日志为 `repo.maven.apache.org` 返回 **HTTP 429**（外部限流，同 SHA 的 `main` 对照 run 46398930560 该 job 为 success），重跑后全绿。
 >
-> **仍未做**：人为失败注入的演示 run（让未登记文件在 bundle 内失败，验证 shard 判红后撤回）。`--unregistered` 的判红分支因此仍只有静态论证，没有实跑证据。
+> **人为失败注入已实跑**：临时提交 `445b1030f6` 在 `app/test/zzdemo/` 放一对文件——`a_writes_test.dart` 在 bundle 内把 `demoWrites` 置 1，`b_reads_test.dart` 断言它为 0。run **47053459840**（`pull_request`，`445b1030f6`）的 `Flutter 2` job 为 **failure**：bundle 内 `b_reads_test.dart` 失败（`Expected: <0> / Actual: <1>`），回退单跑通过（`1 test passed`），日志先打 `::warning::These passed alone and failed in a bundle; list them in app/test/bundle_solo.txt: test/zzdemo/b_reads_test.dart`，随即打 `::error::These passed alone and failed in a bundle, and app/test/bundle_solo.txt does not list them: test/zzdemo/b_reads_test.dart` 并以 `exit 1` 结束；同 run 的 `CI OK` 为 **failure**。分项计时 `Flutter 2: 306 s total, 301 s in the bundles, 5 s alone`。演示随后由 revert 提交 `bf709e3bf6` 撤回，未留在分支上。
+>
+> 撤回后的回归：revert 提交 `bf709e3bf6` 的 `pull_request` run **47055134064** attempt 1 红在 `Dart packages`（`test/dsh_go_heartbeat_test.dart` 的 `Expected: <1000> / Actual: <1002>` 毫秒断言，时序抖动，与本次改动无关），`gh run rerun --failed` 后 attempt 2 的 14 个 job 全 `success`、`CI OK` 为 `success`，其中 `Flutter 0/1/2` 三片均走 bundle 路径且全绿——演示文件已随撤回消失。
 
 
 ## 台账三：发布链（dispatch → draft → 回验）

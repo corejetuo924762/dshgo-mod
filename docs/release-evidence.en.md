@@ -65,7 +65,9 @@ Criterion: the `pull_request` run on that PR's last commit, with `CI OK` at `suc
 >
 > History: `workflow_dispatch` run 46413656128 (`f15a271b26`) was all 14 jobs green with 0 artifacts, as the file-by-file control; earlier, run 46407775560 attempt 1 went red on `Android compile check` with `repo.maven.apache.org` answering **HTTP 429** (upstream rate limiting; the same job is `success` in the `main` control run 46398930560), green after a re-run.
 >
-> **Still not done**: a deliberate-failure demonstration (make an unlisted file fail inside a bundle, prove the shard goes red, then revert). The `--unregistered` red path therefore still rests on static reasoning only.
+> **The deliberate-failure demonstration has now run**: temporary commit `445b1030f6` put a pair of files in `app/test/zzdemo/` -- `a_writes_test.dart` sets `demoWrites` to 1 inside the bundle, `b_reads_test.dart` asserts it is 0. Run **47053459840** (`pull_request`, `445b1030f6`) had `Flutter 2` at **failure**: `b_reads_test.dart` failed in its bundle (`Expected: <0> / Actual: <1>`), passed alone (`1 test passed`), and the log printed `::warning::These passed alone and failed in a bundle; list them in app/test/bundle_solo.txt: test/zzdemo/b_reads_test.dart` and then `::error::These passed alone and failed in a bundle, and app/test/bundle_solo.txt does not list them: test/zzdemo/b_reads_test.dart`, ending with `exit 1`; `CI OK` was **failure** in the same run. The timing annotation read `Flutter 2: 306 s total, 301 s in the bundles, 5 s alone`. Revert commit `bf709e3bf6` then removed the demonstration; it is not on the branch.
+>
+> Back to green after the revert: `pull_request` run **47055134064** at revert commit `bf709e3bf6` had attempt 1 red on `Dart packages` (`test/dsh_go_heartbeat_test.dart`, `Expected: <1000> / Actual: <1002>` on a millisecond assertion, a timing flake unrelated to this change); `gh run rerun --failed` made attempt 2 all 14 jobs `success` with `CI OK` at `success`, the three `Flutter 0/1/2` shards green through the bundle path -- the demonstration files are gone with the revert.
 
 
 ## Ledger 3: the release chain (dispatch, draft, re-check)
