@@ -54,14 +54,14 @@ run id + 提交 SHA + 事件（pull_request / push / workflow_dispatch）+ job �
 
 | 组 | PR | run id | 提交 SHA | 事件 | job 名 | 结论 |
 |---|---|---|---|---|---|---|
-| 第一组 | [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44) | 46422695000 | 36b6286378fd29985989b974fda11722e135ba4f | pull_request | CI OK | success |
-| 第二组 | 同上 | 46422695000 | 36b6286378fd29989b974fda11722e135ba4f | pull_request | CI OK | success |
-| 第三组 | 同上 | 46422695000 | 36b6286378fd29989b974fda11722e135ba4f | pull_request | CI OK | success |
-| 第四组 | 同上 | 46422695000 | 36b6286378fd29989b974fda11722e135ba4f | pull_request | CI OK | success |
+| 第一组 | [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44) | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
+| 第二组 | 同上 | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
+| 第三组 | 同上 | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
+| 第四组 | 同上 | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
 
-> 取证说明（2026-12-03 更新）：五张票合在集成分支 `ci/cicd-spec-37` 上，通过内部 PR [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44) 一次性评审，没有逐组开 PR。上表是该 PR 最后一次提交 `36b6286378` 上的 `pull_request` run 46422695000：attempt 1，14 个 job 全 `success`，`CI OK` `success`，`release` job 按设计 `skipped`。
+> 取证说明（2026-12-03 更新）：五张票合在集成分支 `ci/cicd-spec-37` 上，通过内部 PR [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44) 一次性评审，没有逐组开 PR。上表是该 PR 最后一次提交 `cc7fa2b2a4` 上的 `pull_request` run 47058185006：attempt 1，14 个 job 全 `success`，`CI OK` `success`，artifact 0 条；同一提交的 `Release APK` run 47058185282 里 `runtime / build` 与 `build` 均 `success`，`release` job 按设计 `skipped`。此前同一 PR 的 `pull_request` 全绿 run：47028258297（`85128878`，attempt 2）与 46422695000（`36b6286378`，attempt 1），判据一致。
 >
-> **bundle 分支已实跑**：Flutter 0/1/2 的 `Test this shard's bundles` 三片分别跑 41 / 48 / 44 个 bundle（合计 133），单跑 8 / 6 / 9（合计 23），与 #34 实测的「133 包 + 23 单跑」一致。分项计时注解原文：`Flutter 0: 342 s total, 342 s in the bundles, 0 s alone`、`Flutter 1: 285 s`、`Flutter 2: 417 s`。
+> **bundle 分支已实跑**：Flutter 0/1/2 的 `Test this shard's bundles` 三片分别跑 41 / 48 / 44 个 bundle（合计 133），单跑 8 / 6 / 9（合计 23），与 #34 实测的「133 包 + 23 单跑」一致。最近一次 run 47058185006（`cc7fa2b2a4`）的分项计时注解原文：`Flutter 0: 351 s total, 351 s in the bundles, 0 s alone`、`Flutter 1: 277 s total, 277 s in the bundles, 0 s alone`、`Flutter 2: 280 s total, 280 s in the bundles, 0 s alone`；更早的 run 47028258297（`85128878`）为 328 / 272 / 315 s，46422695000（`36b6286378`）为 342 / 285 / 417 s，均在 4.5-7 分钟区间。
 >
 > 过程记录：`workflow_dispatch` 的 run 46413656128（`f15a271b26`）14 job 全绿、artifact 0 条，作为 main 逐文件路径的对照；更早 run 46407775560 attempt 1 曾红在 `Android compile check`，日志为 `repo.maven.apache.org` 返回 **HTTP 429**（外部限流，同 SHA 的 `main` 对照 run 46398930560 该 job 为 success），重跑后全绿。
 >

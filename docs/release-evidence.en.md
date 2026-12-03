@@ -54,14 +54,14 @@ Criterion: the `pull_request` run on that PR's last commit, with `CI OK` at `suc
 
 | Group | PR | run id | commit SHA | event | job name | conclusion |
 |---|---|---|---|---|---|---|
-| 1 | [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44) | 46422695000 | 36b6286378fd29985989b974fda11722e135ba4f | pull_request | CI OK | success |
-| 2 | same | 46422695000 | 36b6286378fd29985989b974fda11722e135ba4f | pull_request | CI OK | success |
-| 3 | same | 46422695000 | 36b6286378fd29985989b974fda11722e135ba4f | pull_request | CI OK | success |
-| 4 | same | 46422695000 | 36b6286378fd29985989b974fda11722e135ba4f | pull_request | CI OK | success |
+| 1 | [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44) | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
+| 2 | same | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
+| 3 | same | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
+| 4 | same | 47058185006 | cc7fa2b2a42c77536b74354b9e28bc2bc0c56847 | pull_request | CI OK | success |
 
-> Where this comes from (updated 2026-12-03): the five tickets merged into the integration branch `ci/cicd-spec-37` and are reviewed once through internal PR [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44); there was no per-group PR. The table cites the `pull_request` run 46422695000 at that PR's last commit `36b6286378`: attempt 1, all 14 jobs `success`, `CI OK` `success`, the `release` job `skipped` by design.
+> Where this comes from (updated 2026-12-03): the five tickets merged into the integration branch `ci/cicd-spec-37` and are reviewed once through internal PR [#44](https://github.com/corejetuo924762/dshgo-mod/pull/44); there was no per-group PR. The table cites the `pull_request` run 47058185006 at that PR's last commit `cc7fa2b2a4`: attempt 1, all 14 jobs `success`, `CI OK` `success`, 0 artifacts; in the same commit's `Release APK` run 47058185282 both `runtime / build` and `build` are `success` and the `release` job is `skipped` by design. Earlier all-green `pull_request` runs on the same PR: 47028258297 (`85128878`, attempt 2) and 46422695000 (`36b6286378`, attempt 1), same criterion.
 >
-> **The bundle path has now run for real**: `Test this shard's bundles` on Flutter 0/1/2 took 41 / 48 / 44 bundles (133 together) and 8 / 6 / 9 files on their own (23 together), matching the 133 bundles and 23 solo files measured in #34. The timing annotations read `Flutter 0: 342 s total, 342 s in the bundles, 0 s alone`, `Flutter 1: 285 s`, `Flutter 2: 417 s`.
+> **The bundle path has now run for real**: `Test this shard's bundles` on Flutter 0/1/2 took 41 / 48 / 44 bundles (133 together) and 8 / 6 / 9 files on their own (23 together), matching the 133 bundles and 23 solo files measured in #34. The latest run 47058185006 (`cc7fa2b2a4`) read `Flutter 0: 351 s total, 351 s in the bundles, 0 s alone`, `Flutter 1: 277 s total, 277 s in the bundles, 0 s alone`, `Flutter 2: 280 s total, 280 s in the bundles, 0 s alone`; earlier runs 47028258297 (`85128878`) read 328 / 272 / 315 s and 46422695000 (`36b6286378`) 342 / 285 / 417 s, all inside a 4.5-7 minute band.
 >
 > History: `workflow_dispatch` run 46413656128 (`f15a271b26`) was all 14 jobs green with 0 artifacts, as the file-by-file control; earlier, run 46407775560 attempt 1 went red on `Android compile check` with `repo.maven.apache.org` answering **HTTP 429** (upstream rate limiting; the same job is `success` in the `main` control run 46398930560), green after a re-run.
 >
