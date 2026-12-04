@@ -1,3 +1,18 @@
 # Nested patches are applied to upstream sources byte for byte; never convert their line endings.
 tooling/ios/phone-self-runner/*.patch -text
 runtime/tawcroot/*.diff -text
+
+# Local assets (ADR 0001/0002): protected paths always keep the local version
+# during an upstream sync. The driver is defined in .git/config by
+# tooling/setup-merge-drivers.sh, because git has no built-in "ours"; the single
+# source for this list is tooling/protected-paths.txt.
+app/lib/remote/**                              merge=ours
+app/lib/ui/remote/**                           merge=ours
+packages/dsh_client/lib/src/pairing_session.dart     merge=ours
+packages/dsh_client/test/pairing_session_test.dart   merge=ours
+packages/dsh_client/test/remote_session_test.dart    merge=ours
+services/share-worker/**                       merge=ours
+app/lib/l10n/parts/remote*.arb                 merge=ours
+app/lib/state/paired_hosts_state.dart          merge=ours
+.github/**                                     merge=ours
+tooling/**                                     merge=ours
