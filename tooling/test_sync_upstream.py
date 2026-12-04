@@ -90,9 +90,21 @@ class SyncUpstreamTest(unittest.TestCase):
         return run_tool("--repo", str(repo.path), *args)
 
     def _human_diff(self, repo, base, upstream, spec):
-        """The paths a person would see in a diff from base to upstream on spec."""
-        out = repo.git("diff", "--name-only", "--no-renames", base, upstream, "--", spec).stdout
-        return [line for line in out.splitlines() if line]
+        """The paths a person sees in the default diff from base to upstream."""
+
+        # The plain, default form a person runs: a rename is one R line that
+        # names both paths. The tool must surface the same set of paths.
+        out = repo.git("diff", "--name-status", base, upstream, "--", spec).stdout
+        paths = []
+        for line in out.splitlines():
+            paths.extend(line.split("\t")[1:])
+        return paths
+
+    def _both_edit_remote(self, repo):
+        """Local and upstream both change remote/link.dart; leave the tree on local."""
+        repo.commit_on_branch("local", {"remote/link.dart": "local version\n"}, "local remote")
+        repo.commit_on_branch("upstream", {"remote/link.dart": "upstream version\n"}, "upstream remote")
+        repo.git("checkout", "-q", "local")
 
     def test_upstream_advances_merges_cleanly(self):
         repo = base_repo(self._tmp.name)
@@ -136,10 +148,7 @@ class SyncUpstreamTest(unittest.TestCase):
 
     def test_both_edit_a_protected_path_keeps_local_and_exits_three(self):
         repo = base_repo(self._tmp.name)
-        base = repo.rev()
-        repo.commit_on_branch("local", {"remote/link.dart": "local version\n"}, "local remote")
-        repo.commit_on_branch("upstream", {"remote/link.dart": "upstream version\n"}, "upstream remote")
-        repo.git("checkout", "-q", "local")
+        self._both_edit_remote(repo)
 
         result = self._run(repo, "--upstream", "upstream", "--protected", "remote/**", "--json")
 
@@ -149,12 +158,11 @@ class SyncUpstreamTest(unittest.TestCase):
         # The driver kept our side, silently; the tool must still report the loss.
         self.assertEqual(repo.read("remote/link.dart"), "local version\n")
         reported = [c["path"] for c in payload["protected_changes"]]
-        self.assertEqual(reported, self._human_diff(repo, base, "upstream", "remote/**"))
+        self.assertEqual(reported, self._human_diff(repo, "main", "upstream", "remote/**"))
         self.assertEqual(reported, ["remote/link.dart"])
 
     def test_protected_list_matches_a_person_read_diff_across_paths(self):
         repo = base_repo(self._tmp.name)
-        base = repo.rev()
         repo.commit_on_branch("local", {"app.txt": "local\n"}, "local app")
         repo.commit_on_branch(
             "upstream",
@@ -167,10 +175,10 @@ class SyncUpstreamTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 3, result.stderr)
         reported = sorted(c["path"] for c in json.loads(result.stdout)["protected_changes"])
-        self.assertEqual(reported, sorted(self._human_diff(repo, base, "upstream", "remote/**")))
+        self.assertEqual(reported, sorted(self._human_diff(repo, "main", "upstream", "remote/**")))
         self.assertEqual(reported, ["remote/link.dart", "remote/new.dart"])
 
-    def test_conflict_exits_two_and_restores_the_tree(self):
+    def test_conflict_exits_one_and_restores_the_tree(self):
         repo = base_repo(self._tmp.name)
         repo.commit_on_branch("local", {"app.txt": "local\n"}, "local app")
         repo.commit_on_branch("upstream", {"app.txt": "upstream\n"}, "upstream app")
@@ -179,7 +187,7 @@ class SyncUpstreamTest(unittest.TestCase):
 
         result = self._run(repo, "--upstream", "upstream", "--protected", "remote/**")
 
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("conflict", result.stdout)
         self.assertIn("app.txt", result.stdout)
         self.assertEqual(repo.rev(), head_before)
@@ -187,9 +195,7 @@ class SyncUpstreamTest(unittest.TestCase):
 
     def test_protected_file_read_from_a_file(self):
         repo = base_repo(self._tmp.name)
-        repo.commit_on_branch("local", {"remote/link.dart": "local version\n"}, "local remote")
-        repo.commit_on_branch("upstream", {"remote/link.dart": "upstream version\n"}, "upstream remote")
-        repo.git("checkout", "-q", "local")
+        self._both_edit_remote(repo)
         specs = pathlib.Path(self._tmp.name) / "protected.txt"
         specs.write_text("# protected\nremote/**\n", encoding="utf-8")
 
@@ -197,6 +203,41 @@ class SyncUpstreamTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(repo.read("remote/link.dart"), "local version\n")
+
+    def test_rename_on_a_protected_path_matches_a_person_read_diff(self):
+        repo = base_repo(self._tmp.name)
+        repo.commit_on_branch("local", {"app.txt": "local\n"}, "local app")
+        repo.git("checkout", "-q", "upstream")
+        repo.git("mv", "remote/link.dart", "remote/renamed.dart")
+        repo.commit("upstream renames a protected path")
+        repo.git("checkout", "-q", "local")
+
+        result = self._run(repo, "--upstream", "upstream", "--protected", "remote/**", "--json")
+
+        self.assertEqual(result.returncode, 3, result.stderr)
+        reported = sorted(c["path"] for c in json.loads(result.stdout)["protected_changes"])
+        self.assertEqual(reported, ["remote/link.dart", "remote/renamed.dart"])
+        self.assertEqual(reported, sorted(self._human_diff(repo, "main", "upstream", "remote/**")))
+
+    def test_usage_error_is_four_not_a_conflict(self):
+        result = run_tool()  # --upstream is required
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("sync_upstream:", result.stderr)
+
+    def test_dirty_work_tree_is_refused(self):
+        repo = base_repo(self._tmp.name)
+        repo.commit_on_branch("local", {"app.txt": "local\n"}, "local app")
+        repo.commit_on_branch("upstream", {"app.txt": "upstream\n"}, "upstream app")
+        repo.git("checkout", "-q", "local")
+        repo.write("app.txt", "uncommitted\n")
+        head_before = repo.rev()
+
+        result = self._run(repo, "--upstream", "upstream", "--protected", "remote/**")
+
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertIn("uncommitted", result.stderr)
+        self.assertEqual(repo.rev(), head_before)
+        self.assertEqual(repo.read("app.txt"), "uncommitted\n")
 
 
 if __name__ == "__main__":

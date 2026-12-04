@@ -19,9 +19,13 @@ protected or configure any merge driver; it is the merge-and-report half.
 Exit codes:
     0  merged (or already up to date); upstream changed no protected path
     3  merged cleanly, but upstream changed protected paths (review the list)
-    2  conflict: the merge did not complete; the tree is restored and the
+    1  conflict: the merge did not complete; the tree is restored and the
        conflicting files are listed
-    4  usage or repository error (bad ref, not a work tree, no merge base)
+    4  usage or repository error (bad ref, not a work tree, no merge base,
+       dirty work tree)
+
+The merge runs in a work tree, so it must start from a clean one: a dirty
+tree is refused (4) rather than risking unrelated edits in a merge --abort.
 """
 
 from __future__ import annotations
@@ -34,7 +38,7 @@ import sys
 from dataclasses import dataclass, field
 
 EXIT_OK = 0
-EXIT_CONFLICT = 2
+EXIT_CONFLICT = 1
 EXIT_PROTECTED = 3
 EXIT_ERROR = 4
 
@@ -55,7 +59,7 @@ class ProtectedChange:
 class SyncResult:
     """The outcome of one sync: clean, up-to-date, or conflict."""
 
-    status: str  # "clean" | "up-to-date" | "conflict"
+    status: str  # "clean" | "up-to-date" | "conflict" | "usage-error"
     base: str | None = None
     merge_commit: str | None = None
     conflict_files: list[str] = field(default_factory=list)
@@ -66,6 +70,8 @@ class SyncResult:
     def exit_code(self) -> int:
         if self.status == "conflict":
             return EXIT_CONFLICT
+        if self.status == "usage-error":
+            return EXIT_ERROR
         if self.protected_changes:
             return EXIT_PROTECTED
         return EXIT_OK
@@ -109,12 +115,11 @@ def sync_upstream(
     repo,
     upstream: str,
     *,
-    local: str = "HEAD",
     protected_paths: tuple[str, ...] = (),
 ) -> SyncResult:
     """Merge [upstream] into the checked-out branch in [repo] with --no-ff.
 
-    Returns a [SyncResult]; a conflict is a result (exit code 2), not an
+    Returns a [SyncResult]; a conflict is a result (exit code 1), not an
     exception. Raises [GitError] only for non-merge failures.
     """
     repo = pathlib.Path(repo)
@@ -124,13 +129,19 @@ def sync_upstream(
     repo = pathlib.Path(top.stdout.strip())
 
     up = _commit(repo, upstream)
-    loc = _commit(repo, local)
-    if loc != _commit(repo, "HEAD"):
-        raise GitError(f"{local} is not the checked-out HEAD; check out the branch to merge into")
+    loc = _commit(repo, "HEAD")
+
+    # The merge runs in the work tree; a dirty one risks losing unrelated
+    # edits when a conflicting merge is aborted, so refuse it up front.
+    dirty = _git(repo, "status", "--porcelain", "--untracked-files=no", check=False)
+    if dirty.returncode != 0:
+        raise GitError(dirty.stderr.strip() or "git status failed")
+    if dirty.stdout.strip():
+        raise GitError("work tree has uncommitted changes; commit or stash them before syncing")
 
     mb = _git(repo, "merge-base", loc, up, check=False)
     if mb.returncode != 0 or not mb.stdout.strip():
-        raise GitError(f"no merge base between {local} and {upstream}")
+        raise GitError(f"no merge base between HEAD and {upstream}")
     base = mb.stdout.strip()
 
     protected = _protected_changes(repo, base, up, tuple(protected_paths))
@@ -155,10 +166,17 @@ def sync_upstream(
             protected_changes=protected,
             detail=merge.stderr.strip(),
         )
-    raise GitError(merge.stderr.strip() or "merge failed")
+    # A failed merge with no unmerged files (an untracked file in the way, say)
+    # is not a conflict; report it as a plain failure instead of crashing.
+    return SyncResult(
+        status="usage-error",
+        base=base,
+        protected_changes=protected,
+        detail=merge.stderr.strip() or merge.stdout.strip() or "merge failed",
+    )
 
 
-def _read_specs(path: str) -> list[str]:
+def _read_protected_specs(path: str) -> list[str]:
     lines = pathlib.Path(path).read_text(encoding="utf-8").splitlines()
     return [s for s in (line.strip() for line in lines) if s and not s.startswith("#")]
 
@@ -188,28 +206,38 @@ def main(argv=None) -> int:
     parser.add_argument("--repo", default=".", help="work tree to merge in (default: .)")
     parser.add_argument("--upstream", required=True, help="ref to merge in, e.g. upstream/main")
     parser.add_argument(
-        "--local", default="HEAD", help="ref to merge into; must be the checked-out HEAD (default: HEAD)"
-    )
-    parser.add_argument(
         "--protected", action="append", default=[], metavar="PATHSPEC",
         help="a protected path or pattern (repeatable)",
     )
     parser.add_argument("--protected-file", metavar="FILE", help="file of protected specs, one per line (# comments)")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
+    def usage_error(message):
+        parser.print_usage(sys.stderr)
+        print(f"sync_upstream: {message}", file=sys.stderr)
+        raise SystemExit(EXIT_ERROR)
+
+    parser.error = usage_error
     args = parser.parse_args(argv)
 
     specs = list(args.protected)
     if args.protected_file:
-        specs += _read_specs(args.protected_file)
+        specs += _read_protected_specs(args.protected_file)
 
     try:
-        result = sync_upstream(args.repo, args.upstream, local=args.local, protected_paths=tuple(specs))
+        result = sync_upstream(args.repo, args.upstream, protected_paths=tuple(specs))
     except GitError as error:
         if args.json:
             print(json.dumps({"status": "error", "detail": str(error)}, ensure_ascii=False))
         else:
             print(f"sync_upstream: {error}", file=sys.stderr)
         return EXIT_ERROR
+
+    if result.status == "usage-error":
+        if args.json:
+            print(json.dumps({"status": "usage-error", "detail": result.detail}, ensure_ascii=False))
+        else:
+            print(f"sync_upstream: merge failed: {result.detail}", file=sys.stderr)
+        return result.exit_code
 
     if args.json:
         print(json.dumps({
