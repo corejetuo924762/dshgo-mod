@@ -14,5 +14,6 @@ packages/dsh_client/test/remote_session_test.dart    merge=ours
 services/share-worker/**                       merge=ours
 app/lib/l10n/parts/remote*.arb                 merge=ours
 app/lib/state/paired_hosts_state.dart          merge=ours
+app/test/remote/**                             merge=ours
 .github/**                                     merge=ours
 tooling/**                                     merge=ours

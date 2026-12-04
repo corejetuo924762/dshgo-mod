@@ -12,17 +12,19 @@ sections 4/5, ADR 0003/0004):
      This is the strongest signal: a hit means every patch is affected.
   2. The patch .diff files and pins.json under runtime/patches/: the official
      repo edited a patch file that our declared (targetSets) set intersects.
-  3. runtime/locks/dsh-<version>/ (the official npm lock).
+  3. runtime/locks/ (the official npm lock, dsh-<version>/).
 
 This tool only *detects*. It never rewrites pins.json, never runs rtbuild
 --record, and never touches any patch or lock: re-pinning is a human loop
 (ADR 0003). The verdict is a pure function of the pinned version, the official
-version and the list of official patch-file changes, so it is unit-testable
-without a runner.
+version, the list of official patch-file changes and the list of official lock
+changes, so it is unit-testable without a runner.
 
     python3 tooling/engine_patch_touch.py --upstream-ref upstream/main --json
 
-Exit codes: 0 = miss (silent), 3 = hit (the sync run must go red), 2 = cannot run.
+Exit codes: 0 = miss (silent), 3 = hit (the sync run must go red), 2 = cannot run
+(bad ref, missing pin, no merge base, bad arguments). Exit 2 is its own code
+because 1 is a merge conflict elsewhere in the sync workflow and 3 is a hit.
 """
 
 from __future__ import annotations
@@ -32,12 +34,18 @@ import json
 import os
 import re
 import subprocess
+import sys
+
+EXIT_MISS = 0
+EXIT_HIT = 3
+EXIT_CANNOT_RUN = 2
 
 DEFAULT_UPSTREAM = "upstream/main"
 DEFAULT_BASE = "HEAD"
 BUILD_RUNTIME = "runtime/build-runtime.sh"
 PINS_REL = "runtime/patches/pins.json"
 PATCH_DIR = "runtime/patches/"
+LOCKS_DIR = "runtime/locks/"
 
 
 def read_dsh_version(text):
@@ -55,21 +63,6 @@ def read_dsh_version(text):
     return None
 
 
-def pinned_versions_of(pins):
-    """Every DSH version the pins carry.
-
-    pins.json keeps historical version keys alongside the current one, so more
-    than one version is normal. The active pin is the version our own
-    build-runtime.sh declares; the versions here only say which patches carry a
-    pin at all.
-    """
-    versions = set()
-    for per_version in (pins.get("patches") or {}).values():
-        if isinstance(per_version, dict):
-            versions.update(per_version.keys())
-    return versions
-
-
 def declared_patch_names(pins):
     """Patch names our targetSets declare (android/ohos). Falls back to all pins."""
     names = set()
@@ -82,13 +75,16 @@ def declared_patch_names(pins):
     return names
 
 
-def decide(pinned_version, pins, official_dsh_version, official_changed_patch_files):
+def decide(pinned_version, pins, official_dsh_version, official_changed_patch_files,
+           official_changed_lock_files=()):
     """Judge whether the official tree touched our engine patch layer.
 
     Returns {hit, kind, severity, affected, reason, summary}. Pure: no git, no
     filesystem, no side effects. A version-pin change invalidates the whole chain
     (ADR 0004) so every pinned patch is affected; otherwise only patch names that
     intersect our declared set and actually carry a pin for the pinned version hit.
+    An engine lock change is weaker than both: the patch files still apply, but the
+    dependency tree they patch may have moved, so it is a high hit over the locks.
     """
     declared = declared_patch_names(pins)
     pins_patches = pins.get("patches") or {}
@@ -126,6 +122,20 @@ def decide(pinned_version, pins, official_dsh_version, official_changed_patch_fi
             "summary": "官方触及本仓补丁文件 %d 个（需人工评估）" % len(affected),
         }
 
+    changed_locks = sorted(official_changed_lock_files or [])
+    if changed_locks:
+        return {
+            "hit": True,
+            "kind": "locks-change",
+            "severity": "high",
+            "affected": changed_locks,
+            "reason": (
+                "官方改动了引擎锁文件：%s；补丁文件未变，但依赖树可能已移动，"
+                "需人工确认补丁仍适用（ADR 0003）。" % "、".join(changed_locks)
+            ),
+            "summary": "官方触及引擎锁 %d 个（需人工评估）" % len(changed_locks),
+        }
+
     return {
         "hit": False,
         "kind": "no-engine-change",
@@ -134,6 +144,20 @@ def decide(pinned_version, pins, official_dsh_version, official_changed_patch_fi
         "reason": "官方未触及 DSH_VERSION、已声明补丁文件或引擎锁，无需人工处理。",
         "summary": "未触及引擎补丁层",
     }
+
+
+def _cannot_run(message):
+    """Exit 2: the tool could not read its inputs at all; no verdict exists."""
+    print("engine_patch_touch: %s" % message, file=sys.stderr)
+    raise SystemExit(EXIT_CANNOT_RUN)
+
+
+def _read_text(path):
+    try:
+        with open(path, encoding="utf-8") as source:
+            return source.read()
+    except OSError as error:
+        _cannot_run("cannot read %s: %s" % (path, error))
 
 
 def _git(root, *args):
@@ -150,42 +174,49 @@ def collect(repo_root, base_ref, upstream_ref):
     and compares it to the version the official ref pins. The pins.json version
     keys only decide which patches carry a pin. Never writes anything.
     """
-    with open(os.path.join(repo_root, PINS_REL), encoding="utf-8") as source:
-        pins = json.load(source)
-    with open(os.path.join(repo_root, BUILD_RUNTIME), encoding="utf-8") as source:
-        pinned_version = read_dsh_version(source.read())
+    try:
+        pins = json.loads(_read_text(os.path.join(repo_root, PINS_REL)))
+    except json.JSONDecodeError as error:
+        _cannot_run("cannot parse %s: %s" % (PINS_REL, error))
+    pinned_version = read_dsh_version(_read_text(os.path.join(repo_root, BUILD_RUNTIME)))
     if pinned_version is None:
-        raise SystemExit("no DSH_VERSION found in local %s" % BUILD_RUNTIME)
+        _cannot_run("no DSH_VERSION found in local %s" % BUILD_RUNTIME)
 
     shown = _git(repo_root, "show", "%s:%s" % (upstream_ref, BUILD_RUNTIME))
     if shown.returncode != 0:
-        raise SystemExit(
+        _cannot_run(
             "cannot read %s from %s: %s" % (BUILD_RUNTIME, upstream_ref, shown.stderr.strip())
         )
     official_dsh_version = read_dsh_version(shown.stdout)
     if official_dsh_version is None:
-        raise SystemExit("no DSH_VERSION found in %s:%s" % (upstream_ref, BUILD_RUNTIME))
+        _cannot_run("no DSH_VERSION found in %s:%s" % (upstream_ref, BUILD_RUNTIME))
 
     merge_base = _git(repo_root, "merge-base", base_ref, upstream_ref)
     if merge_base.returncode != 0:
-        raise SystemExit(
+        _cannot_run(
             "cannot compute merge-base of %s..%s: %s"
             % (base_ref, upstream_ref, merge_base.stderr.strip())
         )
     base_sha = merge_base.stdout.strip()
 
-    diff = _git(repo_root, "diff", "--name-only", "%s..%s" % (base_sha, upstream_ref), "--", PATCH_DIR)
-    if diff.returncode != 0:
-        raise SystemExit("cannot diff %s: %s" % (PATCH_DIR, diff.stderr.strip()))
-    changed = [line for line in diff.stdout.splitlines() if line.strip()]
-
     return {
         "pins": pins,
         "pinned_version": pinned_version,
         "official_dsh_version": official_dsh_version,
-        "changed_patch_files": changed,
+        "changed_patch_files": _changed_paths(repo_root, base_sha, upstream_ref, PATCH_DIR),
+        "changed_lock_files": _changed_paths(repo_root, base_sha, upstream_ref, LOCKS_DIR),
         "merge_base": base_sha,
     }
+
+
+def _changed_paths(repo_root, base_sha, upstream_ref, pathspec):
+    """Tracked paths the official ref changed under one pathspec, since merge base."""
+    diff = _git(
+        repo_root, "diff", "--name-only", "%s..%s" % (base_sha, upstream_ref), "--", pathspec
+    )
+    if diff.returncode != 0:
+        _cannot_run("cannot diff %s: %s" % (pathspec, diff.stderr.strip()))
+    return [line for line in diff.stdout.splitlines() if line.strip()]
 
 
 def _write_output(handle, name, value):
@@ -212,10 +243,12 @@ def main(argv=None):
     decision = dict(decide(
         data["pinned_version"], data["pins"],
         data["official_dsh_version"], data["changed_patch_files"],
+        data["changed_lock_files"],
     ))
     decision["pinnedVersion"] = data["pinned_version"]
     decision["officialDshVersion"] = data["official_dsh_version"]
     decision["changedPatchFiles"] = data["changed_patch_files"]
+    decision["changedLockFiles"] = data["changed_lock_files"]
 
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as handle:
@@ -234,7 +267,7 @@ def main(argv=None):
     else:
         print("未命中：%s" % decision["reason"])
 
-    return 3 if decision["hit"] else 0
+    return EXIT_HIT if decision["hit"] else EXIT_MISS
 
 
 if __name__ == "__main__":

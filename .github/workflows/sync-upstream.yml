@@ -71,7 +71,14 @@ jobs:
             --upstream-ref upstream/main \
             --github-output "$GITHUB_OUTPUT" \
             --json > "$RUNNER_TEMP/engine-touch.json"
-          echo "code=$?" >> "$GITHUB_OUTPUT"
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # 退出码 2 = 工具读不到输入（坏 ref、缺 DSH_VERSION、无 merge-base）。
+          # 此时没有任何判定，必须本步就红；否则 cat 会把这个失败吞成绿灯。
+          if [ "$code" -eq 2 ]; then
+            echo "::error::引擎补丁层检测无法运行（退出码 2）：ref 无效、缺 DSH_VERSION 或无 merge-base；原因见上一步 stderr。"
+            exit 1
+          fi
           cat "$RUNNER_TEMP/engine-touch.json"
 
       - name: 从维护分支开工作分支

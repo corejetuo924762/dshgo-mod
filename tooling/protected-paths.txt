@@ -17,6 +17,8 @@ packages/dsh_client/test/remote_session_test.dart
 services/share-worker/**
 app/lib/l10n/parts/remote*.arb
 app/lib/state/paired_hosts_state.dart
+# The paired and remote widget goldens: the test baselines for the replacement.
+app/test/remote/**
 
 # Local CI/CD close-out.
 .github/**

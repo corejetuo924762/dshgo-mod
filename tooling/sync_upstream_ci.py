@@ -29,7 +29,7 @@ import json
 import pathlib
 import sys
 
-EMPTY_LIST = "（无）"
+EMPTY_LIST = "(none)"
 
 
 def _format_protected(changes) -> str:
@@ -42,20 +42,6 @@ def _format_protected(changes) -> str:
         path = change.get("path", "?")
         lines.append(f"- {status}\t{path}")
     return "\n".join(lines)
-
-
-def payload_from_result(result) -> dict:
-    """The same shape sync_upstream.py prints under --json."""
-    return {
-        "status": result.status,
-        "base": result.base,
-        "merge_commit": result.merge_commit,
-        "conflict_files": list(result.conflict_files),
-        "protected_changes": [
-            {"status": change.status, "path": change.path}
-            for change in result.protected_changes
-        ],
-    }
 
 
 def decide(exit_code: int, payload: dict | None) -> dict:

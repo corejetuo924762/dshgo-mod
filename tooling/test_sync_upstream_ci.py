@@ -13,6 +13,7 @@ body placeholder and the permissions. No internal structure is asserted.
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,13 +21,13 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "sync-upstream.yml"
+SYNC_TOOL = ROOT / "tooling" / "sync_upstream.py"
 
 try:
     import yaml
 except ModuleNotFoundError:  # pragma: no cover - depends on the runner image
     yaml = None
 
-import sync_upstream
 import sync_upstream_ci
 
 
@@ -90,9 +91,13 @@ class DecisionFromRepoTest(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
 
     def _decide(self, repo, *specs):
-        result = sync_upstream.sync_upstream(repo.path, "upstream", protected_paths=tuple(specs))
-        payload = sync_upstream_ci.payload_from_result(result)
-        return result.exit_code, sync_upstream_ci.decide(result.exit_code, payload)
+        """Run the real tool the way the workflow does, then decide from its output."""
+        proc = subprocess.run(
+            [sys.executable, str(SYNC_TOOL), "--repo", str(repo.path), "--upstream", "upstream",
+             "--json", *[a for spec in specs for a in ("--protected", spec)]],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        return proc.returncode, sync_upstream_ci.decide(proc.returncode, json.loads(proc.stdout))
 
     def test_upstream_advances_opens_a_normal_pr(self):
         repo = base_repo(self._tmp.name)
@@ -204,7 +209,7 @@ class DecideUnitTest(unittest.TestCase):
 
     def test_empty_protected_list_is_explicit(self):
         decision = sync_upstream_ci.decide(0, {"status": "clean", "protected_changes": []})
-        self.assertEqual(decision["protected_list"], "（无）")
+        self.assertEqual(decision["protected_list"], "(none)")
 
 
 class WorkflowStructureTest(unittest.TestCase):
@@ -222,8 +227,18 @@ class WorkflowStructureTest(unittest.TestCase):
         self.assertIn("workflow_dispatch", self.triggers)
 
     def test_reads_the_protected_path_list_from_the_single_source(self):
-        text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("tooling/protected-paths.txt", text)
+        # Naming the file anywhere is not enough: it must be the value handed to
+        # --protected-file on one command line, or the tool never reads it.
+        runs = [
+            str(step.get("run", ""))
+            for job in (self.document.get("jobs") or {}).values()
+            for step in (job.get("steps") or [])
+            if isinstance(step, dict)
+        ]
+        self.assertTrue(
+            any(re.search(r"--protected-file\s+\S*tooling/protected-paths\.txt", run) for run in runs),
+            "no run command passes tooling/protected-paths.txt to --protected-file",
+        )
 
     def test_runs_the_sync_tool_in_a_bash_step(self):
         runs = [
