@@ -489,6 +489,7 @@ DSH npm 前缀（runtime/locks）→ rtbuild 按 series 应用目标平台的补
 
 CI：`.github/workflows/ci.yml` 按 paths-filter 在 PR 上跑改动涉及部分，push `main` 全量，看 `CI OK`；
 `ios-guest.yml` 在相关路径改动时检查 iOS 运行时，不能代替签名和 iPhone 真机结果；
+官方同步 PR 的合并门槛是 `.github/workflows/ci.yml` 的全量门禁 `CI OK` 全绿，同步流程见 `.github/workflows/sync-upstream.yml`；真机验证后置到发版前统一执行，不在合并环节重复卡一次，先后关系见 ADR 0003。
 `ios-compile.yml`、`ios-ui-tour.yml` 与 `ohos-compile.yml` 已手动停用：它们只在 `macos-26`/`macos-latest` 上跑，私有库按 macOS 倍率扣账户额度，一次 push 同时起三个会把额度烧穿。
 要恢复时在 Actions 页重新启用即可；`ci.yml` 已不再把 `ios-compile.yml` 当作可复用工作流调用，重启 `iOS compile` 只影响它自己的 push 触发；
 

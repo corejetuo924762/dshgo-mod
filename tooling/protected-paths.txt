@@ -1,0 +1,25 @@
+# Protected paths for the official-sync merge (ADR 0001/0002, ticket #47).
+#
+# One git pathspec per line, in the form git ls-files / git diff accept. This file
+# is the single source: .gitattributes must give exactly the paths it names the
+# merge=ours driver, and nothing else. tooling/sync_upstream.py reads it through
+# --protected-file to report the upstream changes the driver silently drops.
+#
+# Two local-asset kinds (ADR 0001): the remote-access replacement and the local
+# CI/CD close-out. Everything else follows the official repo.
+
+# Remote-access replacement.
+app/lib/remote/**
+app/lib/ui/remote/**
+packages/dsh_client/lib/src/pairing_session.dart
+packages/dsh_client/test/pairing_session_test.dart
+packages/dsh_client/test/remote_session_test.dart
+services/share-worker/**
+app/lib/l10n/parts/remote*.arb
+app/lib/state/paired_hosts_state.dart
+# The paired and remote widget goldens: the test baselines for the replacement.
+app/test/remote/**
+
+# Local CI/CD close-out.
+.github/**
+tooling/**

@@ -9,6 +9,7 @@
 - 外部 PR 会被入口检查自动关闭，见 `.github/workflows/pr-gate.yml`。
 - 想提功能建议、改进想法或反馈问题：请[开 Issue](https://github.com/ccch1mneyyy/dsh-Go/issues/new/choose)，写清使用场景和期望的行为。
 - 维护者自己（及其代理）的内部 PR 不受影响。
+- 官方同步 PR 是其中一种内部 PR：仓库自身的自动化定时把官方 main 合进本地分叉并发起它，属于内部维护而不是外部贡献，因此不会被入口检查关闭。例外仅限这一条流程，外部 PR 政策与自动关闭机制不变，见 [ADR 0002](docs/adr/0002-sync-mechanism-and-automation.md)。
 
 这是暂时限制，恢复接收外部 PR 时会更新本页。
 
@@ -119,6 +120,8 @@ bash tooling/ohos/run-gates.sh --config ../gate-inputs.json --out ../gate-run-00
 ```
 
 需要 APK 验证时，使用 README 中的构建入口。涉及 Android 进程、PRoot、直接启动、手机操控或更新安装的改动，应说明测试的 ABI、Android 版本、启动方式和设备；桌面测试结果不能替代真机结果。
+
+官方同步 PR 例外：这类同步以 CI 全量门禁全绿为合并门槛，真机验证后置到发版前统一执行。同步合并进来的 PRoot、直接启动、手机操控、更新安装相关改动，同样要在发版前按上一段补做真机验证，只是不在合并环节重复卡一次。见 [ADR 0003](docs/adr/0003-sync-acceptance-and-pinning-ownership.md)。
 
 `services/` 和 `infra/` 的线上检查、部署和发布脚本不属于普通贡献检查。修改配套服务时，先确认测试目标是自己的本地环境；不要用生产凭据运行示例。
 

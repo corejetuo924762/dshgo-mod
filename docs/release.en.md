@@ -259,6 +259,15 @@ Download timeouts: 15 s to connect, 30 s without data counts as a drop; a single
 | Signature mismatch | Blocked before installing, with an explanation that a reinstall is needed and the buttons "Open release page" and "Export package" |
 | The user cancels the system dialog | Back to "package downloaded"; it can be installed again |
 
+## Upstream sync and pre-release device verification
+
+A sync PR is opened by `.github/workflows/sync-upstream.yml` after it checks the official main branch each day (an internal maintenance flow; see ADR 0002).
+
+**An upstream sync merges only when the full CI gate (`CI OK`) is green.** Device verification is deferred to just before a release. A sync PR may merge only once every job in `.github/workflows/ci.yml` passes and the final `CI OK` is green; a non-green result cannot merge. This is the same exit as a normal PR checking `CI OK`, so the merge step does not gate on the device again.
+
+Changes to PRoot, direct startup, phone control or update installation brought in by a sync still get the device verification from the checklist below before a release. The two are a sequence, not a choice; the basis is ADR 0003.
+
+**The sync flow's failure states**: a conflict (`sync_upstream.py` exits 1), a non-empty protected-path change list (exits 3; the PR becomes a draft and turns red), or the engine patch layer being touched by the official repo (`engine_touch.hit`) each make the `Sync Upstream` workflow exit non-zero and turn red, with the reason shown in the PR body and in `::error::`.
 ## On-device checklist (not yet run on a device)
 
 - [ ] First install: the "install unknown apps" page opens, and the app continues the install automatically after permission
