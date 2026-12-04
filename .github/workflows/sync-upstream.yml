@@ -59,6 +59,17 @@ jobs:
           git remote add upstream https://github.com/ccch1mneyyy/dsh-Go.git
           git fetch upstream main
 
+      - name: 检测官方是否触及引擎补丁层（只检测，不改 pins）
+        id: engine_touch
+        run: |
+          set +e
+          python3 tooling/engine_patch_touch.py \
+            --upstream-ref upstream/main \
+            --github-output "$GITHUB_OUTPUT" \
+            --json > "$RUNNER_TEMP/engine-touch.json"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/engine-touch.json"
+
       - name: 从维护分支开工作分支
         id: branch
         run: |
@@ -107,4 +118,13 @@ jobs:
         if: steps.decide.outputs.fail == 'true'
         run: |
           echo "::error::${{ steps.decide.outputs.reason }}"
+          exit 1
+
+      - name: 引擎补丁层被官方触及时置红
+        # 只检测、不改 pins：命中 DSH_VERSION 变化或官方改动被钉补丁文件时，
+        # 同步流程变红并给出受影响补丁，重钉由维护者人工闭环（ADR 0003）。
+        if: steps.engine_touch.outputs.hit == 'true'
+        run: |
+          echo "::error::官方触及引擎补丁层（${{ steps.engine_touch.outputs.severity }}）：${{ steps.engine_touch.outputs.reason }}"
+          echo "受影响补丁：${{ steps.engine_touch.outputs.affected }}"
           exit 1
