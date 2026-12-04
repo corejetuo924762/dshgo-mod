@@ -1,23 +1,31 @@
 /// Where in-app updates come from. Everything network-facing about updates is
 /// configured here; the conventions and trade-offs are in `docs/release.md`.
 ///
-/// Checks compare our own release feed and GitHub's manifest. Beta builds
-/// also compare their channel ([UpdateChannel], `go.dshtui.com/beta/update.json`).
-/// The GitHub API backs up its manifest; public accelerators are a last resort.
+/// GitHub is the only release line. Beta builds may also compare their
+/// channel ([UpdateChannel], `go.dshtui.com/beta/update.json`). The GitHub API
+/// backs up its manifest; public accelerators are the last resort. A
+/// self-hosted copy is off unless a build turns it on.
 ///
 /// Build-time overrides (no code change needed):
 /// - `--dart-define=DSH_BETA_CHANNEL_ORIGIN=https://example.com` moves the beta
 ///   channel;
-/// - `--dart-define=DSH_UPDATE_MIRROR=https://example.com` moves the copy of
-///   the release files (empty string = none);
+/// - `--dart-define=DSH_UPDATE_MIRROR=https://example.com` turns on a copy of
+///   the release files (the default is none);
 /// - `--dart-define=DSH_UPDATE_FEED=https://example.com/dsh/update.json`
 ///   asks another manifest in place of the copy's (empty string = none);
 /// - `--dart-define=DSH_UPDATE_MIRRORS=https://a.example/,https://b.example/`
 ///   replaces the public GitHub accelerator list (empty string = none).
 library;
 
-/// GitHub repository the releases live in.
-const updateRepo = 'ccch1mneyyy/dsh-go';
+/// GitHub repository the releases live in (the update feed's home).
+const updateRepo = 'corejetuo924762/dshgo-mod';
+
+/// The project's own page, which is what a person is pointed at: a share
+/// card's QR code and footer, and the star prompt. That is the upstream
+/// repository the app comes from, not wherever its releases happen to be
+/// hosted today: the people who wrote it are who a shared card credits, and a
+/// star belongs on the project, not on a redistribution of it.
+const projectRepo = 'ccch1mneyyy/dsh-go';
 
 /// `releases/latest` of the REST API: tag, notes, assets with sizes and
 /// SHA-256 digests. Unauthenticated: 60 requests per hour per IP.
@@ -35,13 +43,15 @@ Uri githubReleaseAsset(String tag, String name) =>
     Uri.parse('https://github.com/$updateRepo/releases/download/$tag/$name');
 
 /// The share host (services/share-worker). It serves the beta channel under
-/// `/beta/`; public files come from [updateDownloadOrigin].
+/// `/beta/`; the release line does not go through it.
 const updateMirrorOrigin = 'https://go.dshtui.com';
 
-/// Our public copy of the release files (an R2 bucket): `/update.json`, the
-/// latest public manifest with absolute asset URLs, and
-/// `/download/<version>/<file>` for every file of every release.
-const updateDownloadOrigin = 'https://dl.dshtui.com';
+/// A self-hosted copy of the release files (`/update.json` plus
+/// `/download/<version>/<file>`), off by default: the shipped app reads GitHub
+/// and the public accelerators only. Turn it on with
+/// `--dart-define=DSH_UPDATE_MIRROR=https://…`; that route is outside the
+/// release spec.
+const updateDownloadOrigin = '';
 
 /// The beta channel: `<origin>/beta/update.json` and `<origin>/beta/<version>/<file>`,
 /// both behind `Authorization: Bearer <token>`. The token is compiled into beta
@@ -100,8 +110,8 @@ class UpdateMirror {
 
   static const github = UpdateMirror(id: 'github', label: 'GitHub');
 
-  /// The app's own mirror at [origin] (default [updateDownloadOrigin]).
-  static UpdateMirror selfHosted([String origin = updateDownloadOrigin]) {
+  /// A self-hosted mirror at [origin]; only a build-time override creates one.
+  static UpdateMirror selfHosted(String origin) {
     final base = origin.endsWith('/') ? origin.substring(0, origin.length - 1) : origin;
     return UpdateMirror(id: 'dshgo', label: Uri.tryParse(base)?.host ?? base, releases: '$base/download/');
   }
@@ -130,8 +140,8 @@ class UpdateMirror {
   }
 }
 
-/// Public GitHub accelerators, tried in order after our copy and GitHub
-/// itself. They come and go (domains change every few months, and some answer
+/// Public GitHub accelerators, tried in order after GitHub itself. They come
+/// and go (domains change every few months, and some answer
 /// 403 to whole networks); everything they serve is checked against the
 /// release's SHA-256 and, at install time, against the installed app's
 /// signing key.
@@ -157,10 +167,10 @@ UpdateSources defaultUpdateSources() => buildUpdateSources(
 );
 
 /// [defaultUpdateSources] from the defines' values: [mirror] is the origin of
-/// a copy of the release files ('' = none); [feed] another manifest to ask
-/// (null = the mirror's, '' = none); [accelerators] a comma list replacing
-/// [publicMirrors] (null = keep them); [channelToken] turns on the beta
-/// channel at [channelOrigin] ('' = off).
+/// a self-hosted copy of the release files ('' = none, the default); [feed]
+/// another manifest to ask (null = the mirror's, '' = none); [accelerators] a
+/// comma list replacing [publicMirrors] (null = keep them); [channelToken]
+/// turns on the beta channel at [channelOrigin] ('' = off).
 UpdateSources buildUpdateSources({
   String mirror = updateDownloadOrigin,
   String? feed,

@@ -9,6 +9,11 @@
 # repository and not on a runner, so this passes --no-companion: the APK carries the
 # on-device engine, pairing and DSH Web, but not 伙伴小屋. Putting that pack into a
 # build needs the owner's licensed copy and docs/release.md, not CI.
+#
+# Two jobs: `build` builds an installable APK for any run of this file, and
+# `release` (dispatch only, needs: build) admits the commit, builds it again with
+# the release key, proves the bytes, and creates a draft release. Nothing here
+# publishes: a human reviews the draft and clicks publish.
 name: Release APK
 
 on:
@@ -115,3 +120,226 @@ jobs:
           path: app/build/app/outputs/flutter-apk/app-arm64-release.apk
           retention-days: 14
           if-no-files-found: error
+
+  # The release job: the only job allowed to write to the repository, and the only
+  # one that builds with the release key. `needs: build` puts it behind an ordinary
+  # build of the same commit, so a red build stops the run before anything ships.
+  #
+  # It builds its own APK rather than re-signing the build job's: Gradle owns the
+  # signing config (app/android/app/build.gradle.kts reads app/android/key.properties),
+  # so the release key is already in place while the APK is produced. An APK that
+  # came out of the debug key never reaches this job's output.
+  release:
+    needs: build
+    # A pull_request run only proves this file still parses; publishing is a dispatch.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      # Read the CI run that admits this commit (gh run list / gh run view).
+      actions: read
+      # Create the draft release and upload its three assets: the only job with write.
+      contents: write
+    # Deliberately not the workflow's own group: a job that took it would queue
+    # behind the run it belongs to. A publish is never cancelled by a newer one.
+    concurrency:
+      group: release-apk-publish-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      DSH_MAVEN_MIRRORS: 0
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The gate: this commit must be one that already passed CI OK on a push to
+      # main. A dispatch can name any ref, so nothing else proves the full baseline.
+      - name: Admit only a commit that passed CI OK on a push to main
+        run: python3 -I tooling/release_preflight.py admit --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA"
+      - name: Read the versions this build uses
+        id: versions
+        run: python3 tooling/version.py outputs FLUTTER_VERSION NDK_VERSION NDK_ARCHIVE_URL NDK_ARCHIVE_SHA1 NDK_ARCHIVE_ROOT >> "$GITHUB_OUTPUT"
+      # app/pubspec.yaml owns the version name; an input may repeat it, not change it.
+      - name: Read the version name app/pubspec.yaml owns
+        id: release-version
+        env:
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
+        run: python3 -I tooling/release_preflight.py version --expect "$VERSION_NAME_INPUT" --output "$GITHUB_OUTPUT"
+      - name: Refuse a version name that is already released
+        env:
+          TAG: ${{ steps.release-version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; a version name is released once, raise the version in app/pubspec.yaml"
+            exit 1
+          fi
+          echo "$TAG is free"
+      # Four repository secrets become the temporary key.properties Gradle reads.
+      # Any one of them missing stops the job here: a release is never built with
+      # the debug key, so there is nothing to fall back to.
+      - name: Write the release key from the repository secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]] || missing+=(ANDROID_KEYSTORE_BASE64)
+          [[ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]] || missing+=(ANDROID_KEYSTORE_PASSWORD)
+          [[ -n "${ANDROID_KEY_ALIAS:-}" ]] || missing+=(ANDROID_KEY_ALIAS)
+          [[ -n "${ANDROID_KEY_PASSWORD:-}" ]] || missing+=(ANDROID_KEY_PASSWORD)
+          if ((${#missing[@]})); then
+            echo "::error::missing release signing secrets: ${missing[*]}; the release job never falls back to the debug key"
+            exit 1
+          fi
+          umask 077
+          keystore="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          {
+            printf 'storeFile=%s\n' "$keystore"
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+          } > app/android/key.properties
+          echo "key.properties written for alias $ANDROID_KEY_ALIAS"
+      # The same toolchain as the build job: this is a full build, not a re-sign.
+      - name: Take the runtime this run built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime-arm64-v8a
+          path: runtime/out/arm64-v8a
+      - uses: ./.github/actions/flutter-toolchain
+        with:
+          version: ${{ steps.versions.outputs.FLUTTER_VERSION }}
+          resolve: "false"
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install the pinned NDK
+        uses: ./.github/actions/ndk
+        with:
+          mode: pinned-archive
+          version: ${{ steps.versions.outputs.NDK_VERSION }}
+          archive-url: ${{ steps.versions.outputs.NDK_ARCHIVE_URL }}
+          archive-sha1: ${{ steps.versions.outputs.NDK_ARCHIVE_SHA1 }}
+          archive-root: ${{ steps.versions.outputs.NDK_ARCHIVE_ROOT }}
+      - name: Dependencies and local.properties
+        working-directory: app
+        run: |
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" "$FLUTTER_ROOT" > android/local.properties
+          sed -i 's|mirrors\.cloud\.tencent\.com/gradle/|services.gradle.org/distributions/|' \
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Build the signed APK
+        env:
+          VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
+        run: tooling/build-apk.sh --no-companion --build-name "$VERSION_NAME"
+      # v1, v2 and v3 all have to be there: v1 for installers that still read JAR
+      # signatures, v2/v3 for current Android. --min-sdk-version 21 is what makes
+      # apksigner check v1 at all. A debug certificate is a failed release.
+      - name: Verify the APK is signed with the release key
+        run: |
+          apk=app/build/app/outputs/flutter-apk/app-arm64-release.apk
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -n "$sdk" ]] || { echo "::error::no ANDROID_HOME or ANDROID_SDK_ROOT"; exit 1; }
+          apksigner=$(ls -1d "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          [[ -n "$apksigner" ]] || { echo "::error::no apksigner under $sdk/build-tools"; exit 1; }
+          # Captured first, then replayed: a failing apksigner must fail this step,
+          # and a pipe to tee would swallow its exit status.
+          signed=$("$apksigner" verify -v --min-sdk-version 21 --print-certs "$apk")
+          printf '%s\n' "$signed" | tee "$RUNNER_TEMP/apksigner.txt"
+          for scheme in v1 v2 v3; do
+            grep -qE "^Verified using $scheme scheme .*: true$" "$RUNNER_TEMP/apksigner.txt" \
+              || { echo "::error::the APK has no $scheme signature"; exit 1; }
+          done
+          if grep -q 'CN=Android Debug' "$RUNNER_TEMP/apksigner.txt"; then
+            echo "::error::the APK is signed with the Android debug key"
+            exit 1
+          fi
+      # Three layers, each its own step so a red run names the layer that failed.
+      - name: "Preflight 1/3: the runtime bundle matches its manifest"
+        run: python3 -I tooling/check_runtime_bundle.py arm64
+      # The runtime manifest, arm64 as the only ABI, every JNI library the bundle
+      # declares, and no whale-girl.zip: the companion pack is licensed and never ships.
+      - name: "Preflight 2/3: the APK carries the runtime, arm64 only, and no companion pack"
+        run: |
+          apk=app/build/app/outputs/flutter-apk/app-arm64-release.apk
+          python3 -I tooling/release_preflight.py apk --apk "$apk" --runtime-root runtime/out/arm64-v8a
+      - name: "Preflight 3/3: R8 kept the JNI class definitions"
+        run: python3 -I tooling/check_apk_jni.py app/build/app/outputs/flutter-apk/app-arm64-release.apk
+      # The one step that turns the signed, preflighted APK into the three release
+      # assets. tooling/release_assets.py cuts this version's "## <version>" section
+      # out of docs/changelog.md into $RUNNER_TEMP/notes.md, copies the arm64 APK to
+      # dist/dsh-go-<version>-arm64.apk and writes SHA256SUMS and update.json beside
+      # it; --delta-from 0 keeps the release path offline and patch-free. Nothing
+      # else in this job creates or edits those three files, and the step below
+      # proves the set is exactly those three with checksums and version intact.
+      - name: Assemble dist/ and the release notes
+        run: |
+          python3 tooling/release_assets.py --notes-from-changelog --notes-out "$RUNNER_TEMP/notes.md" --delta-from 0
+          ls -l dist
+      - name: Check dist/ holds exactly the three release assets
+        env:
+          VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
+        run: python3 -I tooling/release_preflight.py assets --version "$VERSION_NAME"
+      # Draft only. A human reads the assets and the notes, then clicks publish. The
+      # step after this one reads the draft back before that click can count: it
+      # downloads the assets the draft actually attached and compares them with
+      # dist/. A draft has no anonymous URL to fetch, which is why that step uses gh
+      # rather than curl (see its comment).
+      - name: Create the draft release with the three assets
+        env:
+          TAG: ${{ steps.release-version.outputs.tag }}
+          VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
+          NOTES_FILE: ${{ runner.temp }}/notes.md
+        run: |
+          # --target: the tag points at the admitted commit, not at whatever main
+          # holds by the time this runs.
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" --title "DSH Go $VERSION_NAME" --notes-file "$NOTES_FILE"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft \
+            --jq '"draft=" + (.isDraft | tostring) + " " + .url'
+      # The draft is the only thing a publish can turn public, so the bytes it holds
+      # are the bytes that ship. Compare them with dist/ before anyone clicks publish.
+      #
+      # Why not an anonymous curl here: GitHub serves a draft and its assets only to
+      # a token that can read the repository. An unauthenticated GET of a draft asset
+      # URL answers 404, and /releases/latest/download/... never names a draft, so
+      # the public URLs a user will hit do not exist until the release is published.
+      # An anonymous check can only run after a human publishes; what this job can
+      # prove now is that the draft carries exactly dist/'s bytes.
+      #
+      # Read-only on purpose: gh release download and gh release view only. Nothing
+      # here writes to the API; a mismatch fails the job with the draft left in place
+      # for inspection and deletion.
+      - name: Re-download the draft's assets and compare them with dist/
+        env:
+          TAG: ${{ steps.release-version.outputs.tag }}
+        run: |
+          out="$RUNNER_TEMP/draft-assets"
+          rm -rf "$out"
+          mkdir -p "$out"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --dir "$out"
+          echo "dist/"
+          (cd dist && sha256sum -- * && stat -c '%n %s bytes' -- *)
+          echo "the draft"
+          (cd "$out" && sha256sum -- * && stat -c '%n %s bytes' -- *)
+          # Same names and digests; an extra or missing asset shows up in this diff.
+          (cd dist && sha256sum -- *) > "$RUNNER_TEMP/dist.sha256"
+          (cd "$out" && sha256sum -- *) > "$RUNNER_TEMP/draft.sha256"
+          diff -u "$RUNNER_TEMP/dist.sha256" "$RUNNER_TEMP/draft.sha256" || {
+            echo "::error title=draft assets differ::the draft does not hold the three files dist/ holds; nothing is published"
+            exit 1
+          }
+          # And byte for byte, so a matching digest list cannot hide a truncated file.
+          diff -r --no-dereference dist "$out" || {
+            echo "::error title=draft assets differ::a draft asset's bytes differ from dist/; nothing is published"
+            exit 1
+          }
+          echo "the draft holds dist/ byte for byte: $(ls -1 "$out" | tr '\n' ' ')"
+      # Runs on failure too: the key and the keystore never outlive this job.
+      - name: Remove the temporary key material
+        if: always()
+        run: |
+          rm -f app/android/key.properties "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/apksigner.txt"
