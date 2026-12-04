@@ -4,17 +4,21 @@
 
 Two kinds of test. The behaviour tests exercise the pure decide() function on
 hit/miss inputs, then build throwaway git repositories and run the real CLI to
-assert the exit code and JSON for three upstream scenarios: the official tree
-bumps DSH_VERSION, the official tree edits one pinned patch file, or the
-official tree changes nothing in the engine layer. Every end-to-end run also
-asserts the CLI never rewrites pins.json (byte-for-byte hash before/after). The
-structural test reads .github/workflows/sync-upstream.yml with PyYAML and
-asserts only what a maintainer sees: a step runs engine_patch_touch against
-upstream/main and a non-zero result turns the job red.
+assert the exit code and JSON for four upstream scenarios: the official tree
+bumps DSH_VERSION, the official tree edits one pinned patch file, the official
+tree edits an engine lock, or the official tree changes nothing in the engine
+layer. Two more end-to-end tests cover the cannot-run contract: a ref that does
+not resolve, and a repo with no build-runtime.sh, must both exit 2 rather than 1.
+Every end-to-end run also asserts the CLI never rewrites pins.json (byte-for-byte
+hash before/after). The structural tests read .github/workflows/sync-upstream.yml
+with PyYAML and assert only what a maintainer sees: a step runs
+engine_patch_touch against upstream/main, that step fails on a cannot-run, and a
+non-zero verdict turns the job red.
 """
 
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -54,7 +58,10 @@ class DecideTest(unittest.TestCase):
     """The pure decision function, no git or filesystem involved."""
 
     def test_version_pin_change_is_a_critical_hit_over_all_patches(self):
-        decision = engine_patch_touch.decide("0.2.2-rc.1", PINS, "0.2.2-rc.2", [])
+        decision = engine_patch_touch.decide(
+            "0.2.2-rc.1", PINS, "0.2.2-rc.2", [],
+            ["runtime/locks/dsh-0.2.2-rc.1/package-lock.json"],
+        )
         self.assertTrue(decision["hit"])
         self.assertEqual(decision["kind"], "version-change")
         self.assertEqual(decision["severity"], "critical")
@@ -63,7 +70,7 @@ class DecideTest(unittest.TestCase):
 
     def test_changed_pinned_patch_file_is_a_high_hit(self):
         decision = engine_patch_touch.decide(
-            "0.2.2-rc.1", PINS, "0.2.2-rc.1", ["runtime/patches/b.diff"]
+            "0.2.2-rc.1", PINS, "0.2.2-rc.1", ["runtime/patches/b.diff"], []
         )
         self.assertTrue(decision["hit"])
         self.assertEqual(decision["kind"], "patch-touched")
@@ -72,7 +79,7 @@ class DecideTest(unittest.TestCase):
         self.assertTrue(decision["reason"])
 
     def test_no_engine_change_is_a_silent_miss(self):
-        decision = engine_patch_touch.decide("0.2.2-rc.1", PINS, "0.2.2-rc.1", [])
+        decision = engine_patch_touch.decide("0.2.2-rc.1", PINS, "0.2.2-rc.1", [], [])
         self.assertFalse(decision["hit"])
         self.assertEqual(decision["severity"], "none")
         self.assertEqual(decision["affected"], [])
@@ -83,22 +90,21 @@ class DecideTest(unittest.TestCase):
         # targetSets declare are covered by our pin chain.
         decision = engine_patch_touch.decide(
             "0.2.2-rc.1", PINS, "0.2.2-rc.1",
-            ["runtime/patches/zzz-official-only.diff", "runtime/patches/pins.json"],
+            ["runtime/patches/zzz-official-only.diff", "runtime/patches/pins.json"], [],
         )
         self.assertFalse(decision["hit"])
         self.assertEqual(decision["affected"], [])
 
-    def test_pinned_versions_of_collects_every_version_key(self):
-        # Real pins.json keeps historical version keys next to the active one;
-        # this must not be mistaken for a single-version invariant.
-        multi = {
-            "patches": {
-                "a.diff": {"0.2.1-rc.2": {}, "0.2.2-rc.1": {}},
-                "b.diff": {"0.2.2-rc.1": {}},
-            },
-            "targetSets": {"android": ["a.diff", "b.diff"], "ohos": ["a.diff"]},
-        }
-        self.assertEqual(engine_patch_touch.pinned_versions_of(multi), {"0.2.1-rc.2", "0.2.2-rc.1"})
+    def test_changed_engine_lock_is_a_high_hit(self):
+        # Signal 3: the official npm lock under runtime/locks/ moved. The patch
+        # files are untouched, so this is the only signal that can fire.
+        lock = "runtime/locks/dsh-0.2.2-rc.1/package-lock.json"
+        decision = engine_patch_touch.decide("0.2.2-rc.1", PINS, "0.2.2-rc.1", [], [lock])
+        self.assertTrue(decision["hit"])
+        self.assertEqual(decision["kind"], "locks-change")
+        self.assertEqual(decision["severity"], "high")
+        self.assertEqual(decision["affected"], [lock])
+        self.assertTrue(decision["reason"])
 
     def test_reads_dsh_version_from_the_pinned_assignment(self):
         self.assertEqual(engine_patch_touch.read_dsh_version(BASE_BUILD), "0.2.2-rc.1")
@@ -137,6 +143,8 @@ def make_repo(path):
     repo.write("runtime/patches/series", "a.diff\nb.diff\n")
     repo.write("runtime/patches/a.diff", "--- a\n+++ b\n")
     repo.write("runtime/patches/b.diff", "--- a\n+++ b\n")
+    repo.write("runtime/locks/dsh-0.2.2-rc.1/package-lock.json", "{}\n")
+    repo.write("runtime/locks/dsh-0.2.2-rc.1/package.json", "{}\n")
     repo.write("app.txt", "base\n")
     repo.commit("base")
     repo.git("branch", "upstream")
@@ -223,6 +231,36 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(decision["affected"], ["b.diff"])
         self._assert_pins_untouched(repo, before_hash)
 
+    def test_official_edits_an_engine_lock_turns_red(self):
+        def edit(repo):
+            repo.write("runtime/locks/dsh-0.2.2-rc.1/package-lock.json", '{"changed": true}\n')
+            repo.commit("upstream edits the engine lock")
+
+        repo, before_hash = self._scenario(edit)
+        proc = run_cli(repo)
+        self.assertEqual(proc.returncode, 3, proc.stderr)
+        decision = json.loads(proc.stdout)
+        self.assertTrue(decision["hit"])
+        self.assertEqual(decision["kind"], "locks-change")
+        self.assertEqual(
+            decision["affected"], ["runtime/locks/dsh-0.2.2-rc.1/package-lock.json"]
+        )
+        self._assert_pins_untouched(repo, before_hash)
+
+    def test_an_upstream_ref_that_does_not_resolve_exits_2(self):
+        # Cannot-run must be its own exit code: 1 would read as a merge conflict
+        # and 3 would read as an engine hit.
+        repo = make_repo(self._tmp.name)
+        proc = run_cli(repo, "--upstream-ref", "no-such-ref")
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("cannot read", proc.stderr)
+
+    def test_a_repo_without_build_runtime_exits_2(self):
+        repo = make_repo(self._tmp.name)
+        (repo.path / "runtime/build-runtime.sh").unlink()
+        proc = run_cli(repo)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+
     def test_official_without_engine_change_is_silent(self):
         def unrelated(repo):
             repo.write("app.txt", "upstream app change\n")
@@ -267,6 +305,41 @@ class WorkflowStructureTest(unittest.TestCase):
                 for step in self.steps),
             "no step runs engine_patch_touch against upstream/main",
         )
+
+    def _run_engine_touch_step(self, remote_ref_from):
+        """Run the real workflow step text in bash against a throwaway repo."""
+        step = next(s for s in self.steps if s.get("id") == "engine_touch")
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        tmp = holder.name
+        repo = make_repo(tmp)
+        if remote_ref_from is not None:
+            repo.git("update-ref", "refs/remotes/upstream/main", remote_ref_from)
+        output = pathlib.Path(tmp) / "gh_output"
+        output.write_text("", encoding="utf-8")
+        env = dict(os.environ)
+        env["GITHUB_OUTPUT"] = output.as_posix()
+        env["RUNNER_TEMP"] = pathlib.Path(tmp).as_posix()
+        run = str(step.get("run", "")).replace("tooling/engine_patch_touch.py", TOOL.as_posix())
+        script = "set -e\ncd '%s'\n%s" % (repo.path.as_posix(), run)
+        proc = subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, encoding="utf-8", env=env,
+        )
+        return proc, output.read_text(encoding="utf-8")
+
+    def test_the_step_passes_and_writes_the_code_on_a_normal_run(self):
+        proc, output = self._run_engine_touch_step("upstream")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("code=0", output)
+
+    def test_the_step_goes_red_when_the_tool_cannot_run(self):
+        # A bad ref used to be swallowed: the step captured the code, then `cat`
+        # decided the exit status, so the job stayed green with no hit recorded.
+        # No upstream/main at all, the state a failed `git fetch upstream main` leaves.
+        proc, output = self._run_engine_touch_step(None)
+        self.assertNotEqual(proc.returncode, 0, "a cannot-run must fail the step")
+        self.assertIn("::error::", proc.stdout)
+        self.assertIn("code=2", output)
 
     def test_a_hit_turns_the_job_red_with_an_error_annotation(self):
         text = WORKFLOW.read_text(encoding="utf-8")
