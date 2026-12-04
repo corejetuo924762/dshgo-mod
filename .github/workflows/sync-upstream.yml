@@ -1,0 +1,110 @@
+# 官方同步自动化（ADR 0002/0003，ticket #49）。
+#
+# 定时检查官方仓库主分支是否前进；前进则用 tooling/sync_upstream.py --no-ff 合并并
+# 发起同步 PR。AGENTS.md「唯一例外是官方同步」把这条内部维护流程排除在「禁止替用户
+# 创建 PR」之外。
+#
+# 为什么用 secrets.SYNC_TOKEN 而不是 github.token：GITHUB_TOKEN 创建的 PR 不会
+# 触发后续 workflow，同步 PR 上的 CI 就永远不会跑（ADR 0002）。令牌缺失时本流程显式
+# 报错停住，绝不退回 github.token 静默建一个不跑 CI 的 PR。
+#
+# 红/绿语义：冲突（退出 1）与受保护路径被官方改动（退出 3）都以非零退出失败；受保护
+# 场景仍开 PR，但为 draft，不可直接合并，并在正文贴出被静默保留的官方改动清单。
+name: Sync Upstream
+
+on:
+  schedule:
+    # 每天 20:17 UTC（北京时间次日 04:17）。
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# 同一时刻只允许一次同步，避免两个合并互相踩踏；不取消进行中的那次。
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: 确认同步令牌已配置
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [ -z "${SYNC_TOKEN}" ]; then
+            echo "::error::需要 secrets.SYNC_TOKEN（PAT 或 GitHub App 令牌）；github.token 创建的 PR 不会触发后续 CI。"
+            exit 1
+          fi
+
+      - name: 检出维护分支
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ vars.DSH_SYNC_BASE_BRANCH || 'main' }}
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - name: 配置 git 身份与合并驱动
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash tooling/setup-merge-drivers.sh
+
+      - name: 取官方主分支
+        run: |
+          git remote add upstream https://github.com/ccch1mneyyy/dsh-Go.git
+          git fetch upstream main
+
+      - name: 从维护分支开工作分支
+        id: branch
+        run: |
+          branch="sync/upstream-$(date -u +%Y%m%d)"
+          git switch -c "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: 运行同步工具
+        id: sync
+        run: |
+          set +e
+          python3 tooling/sync_upstream.py \
+            --upstream upstream/main \
+            --protected-file tooling/protected-paths.txt \
+            --json > "$RUNNER_TEMP/sync-result.json"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: 决策下一步
+        id: decide
+        run: |
+          python3 tooling/sync_upstream_ci.py \
+            --exit-code "${{ steps.sync.outputs.code }}" \
+            --payload "$RUNNER_TEMP/sync-result.json" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: 创建或更新同步 PR
+        if: steps.decide.outputs.open == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        with:
+          token: ${{ secrets.SYNC_TOKEN }}
+          branch: ${{ steps.branch.outputs.branch }}
+          base: ${{ vars.DSH_SYNC_BASE_BRANCH || 'main' }}
+          draft: ${{ steps.decide.outputs.draft }}
+          title: "chore(sync): 同步官方主分支"
+          commit-message: "chore(sync): 合并官方主分支"
+          body: |
+            ${{ steps.decide.outputs.reason }}
+
+            ### 官方在受保护路径上的改动清单
+            ${{ steps.decide.outputs.protected_list }}
+
+            受保护路径清单来源：`tooling/protected-paths.txt`。合并驱动 `ours` 会静默保留
+            本地版本，清单非空时本 PR 为草稿且同步流程标红，待人工复核。
+
+      - name: 受保护路径非空或冲突时置红
+        if: steps.decide.outputs.fail == 'true'
+        run: |
+          echo "::error::${{ steps.decide.outputs.reason }}"
+          exit 1
