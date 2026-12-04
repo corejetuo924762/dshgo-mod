@@ -10,6 +10,10 @@
 #
 # 红/绿语义：冲突（退出 1）与受保护路径被官方改动（退出 3）都以非零退出失败；受保护
 # 场景仍开 PR，但为 draft，不可直接合并，并在正文贴出被静默保留的官方改动清单。
+#
+# 合并门槛：本同步 PR 与其它 PR 一样，以 .github/workflows/ci.yml 报告的 CI OK 全量门禁
+# 全绿为准——非全绿不可合并。真机验证后置到发版前统一执行，不在合并环节重复卡一次
+# （先后关系见 docs/adr/0003-sync-acceptance-and-pinning-ownership.md）。
 name: Sync Upstream
 
 on:
@@ -107,6 +111,11 @@ jobs:
           commit-message: "chore(sync): 合并官方主分支"
           body: |
             ${{ steps.decide.outputs.reason }}
+
+            ### 合并门槛
+            本同步 PR 的合并门槛是 `.github/workflows/ci.yml` 报告的 **CI OK** 全量门禁：非全绿不可合并。
+            真机验证后置到发版前统一执行，不在合并环节重复卡一次（先后关系见
+            `docs/adr/0003-sync-acceptance-and-pinning-ownership.md`）。
 
             ### 官方在受保护路径上的改动清单
             ${{ steps.decide.outputs.protected_list }}
