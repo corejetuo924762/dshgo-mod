@@ -9,6 +9,7 @@ This repository currently **does not accept any external pull requests** (code, 
 - External PRs are closed automatically by the intake check, see `.github/workflows/pr-gate.yml`.
 - For feature ideas, improvements or bug reports, please [open an issue](https://github.com/ccch1mneyyy/dsh-Go/issues/new/choose) with the use case and expected behavior.
 - Internal PRs by the maintainer (and maintainer agents) are unaffected.
+- An upstream-sync PR is one of those internal PRs: the repository's own automation merges the official `main` into the local fork on a schedule and opens it, which is internal maintenance rather than external contribution, so the intake check does not close it. The exception covers that flow only; the external PR policy and its automatic closing are unchanged. See [ADR 0002](docs/adr/0002-sync-mechanism-and-automation.md).
 
 This is temporary; this page will be updated when external PRs reopen.
 
@@ -119,6 +120,8 @@ bash tooling/ohos/run-gates.sh --config ../gate-inputs.json --out ../gate-run-00
 ```
 
 For APK validation, use the build entry point in the README. For changes to Android processes, PRoot, direct startup, phone control or update installation, record the ABI, Android version, startup mode and device used. Desktop test results do not establish device behavior.
+
+Upstream-sync PRs are the exception: such a sync merges on a full green CI gate, and device verification moves to before the release. Changes to PRoot, direct startup, phone control or update installation brought in by a sync still get the device verification described above before the release; they are simply not gated a second time at merge. See [ADR 0003](docs/adr/0003-sync-acceptance-and-pinning-ownership.md).
 
 Online checks, deployments and publishing scripts under `services/` and `infra/` are not part of routine contribution checks. When changing a companion service, confirm that tests target your own local environment; do not run examples with production credentials.
 
