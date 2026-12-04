@@ -264,5 +264,78 @@ class WorkflowStructureTest(unittest.TestCase):
         self.assertIn("concurrency", self.document)
 
 
+class SyncMergeGateTest(unittest.TestCase):
+    """Ticket #51: the sync PR's merge gate is the full CI gate, and each of the three
+    failure states must be able to turn the Sync Upstream workflow red."""
+
+    def setUp(self):
+        require_yaml()
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+        self.document = yaml.safe_load(self.text)
+        self.steps = [
+            step
+            for job in (self.document.get("jobs") or {}).values()
+            for step in (job.get("steps") or [])
+            if isinstance(step, dict)
+        ]
+
+    def test_merge_gate_is_the_full_ci_gate_ci_ok(self):
+        # The workflow states its merge gate is the same full gate ci.yml reports as CI OK.
+        self.assertIn("ci.yml", self.text)
+        self.assertIn("CI OK", self.text)
+        self.assertIn("全量门禁", self.text)
+
+    def test_conflict_turns_the_workflow_red(self):
+        decide = [s for s in self.steps if "sync_upstream_ci.py" in str(s.get("run", ""))]
+        self.assertTrue(decide, "no step runs sync_upstream_ci.py")
+        self.assertEqual(decide[0].get("id"), "decide")
+        red = [s for s in self.steps if s.get("if") == "steps.decide.outputs.fail == 'true'"]
+        self.assertTrue(red, "no step fails the job when decide.fail is set")
+        self.assertIn("exit 1", str(red[0].get("run", "")))
+        self.assertIn("::error::", str(red[0].get("run", "")))
+
+    def test_non_empty_protected_list_turns_the_workflow_red(self):
+        # A non-empty protected list decides open-draft-pr, whose fail=true is exactly
+        # steps.decide.outputs.fail; the same gate asserted above makes it red.
+        decision = sync_upstream_ci.decide(
+            3,
+            {"status": "clean", "protected_changes": [{"status": "M", "path": "app/lib/remote/a.dart"}]},
+        )
+        self.assertTrue(decision["fail"])
+        red = [s for s in self.steps if s.get("if") == "steps.decide.outputs.fail == 'true'"]
+        self.assertTrue(red)
+
+    def test_engine_touch_turns_the_workflow_red(self):
+        touch = [s for s in self.steps if s.get("id") == "engine_touch"]
+        self.assertTrue(touch, "no engine_touch step")
+        red = [s for s in self.steps if s.get("if") == "steps.engine_touch.outputs.hit == 'true'"]
+        self.assertTrue(red, "no step fails the job when engine_touch.hit is set")
+        self.assertIn("exit 1", str(red[0].get("run", "")))
+        self.assertIn("::error::", str(red[0].get("run", "")))
+
+
+class DocsStateAcceptanceOrderTest(unittest.TestCase):
+    """docs/release.md and docs/architecture.md state that a sync PR merges on the full
+    CI gate (CI OK) and on-device verification is deferred to before the release."""
+
+    def _read(self, name):
+        return (ROOT / "docs" / name).read_text(encoding="utf-8")
+
+    def test_release_docs_state_the_order(self):
+        text = self._read("release.md")
+        self.assertIn("CI OK", text)
+        self.assertIn("ADR 0003", text)
+        self.assertIn("sync-upstream.yml", text)
+        self.assertRegex(text, "真机验证[^。\n]{0,40}后置到发版前")
+        self.assertRegex(text, "同步[^。\n]{0,30}合并[^。\n]{0,30}CI OK")
+
+    def test_architecture_docs_state_the_order(self):
+        text = self._read("architecture.md")
+        self.assertIn("CI OK", text)
+        self.assertIn("ADR 0003", text)
+        self.assertIn("sync-upstream.yml", text)
+        self.assertRegex(text, "真机验证[^。\n]{0,40}后置到发版前")
+
+
 if __name__ == "__main__":
     unittest.main()
